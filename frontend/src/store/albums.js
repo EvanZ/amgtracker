@@ -1,0 +1,196 @@
+import { defineStore } from 'pinia'
+import { albumsApi } from '../services/api'
+
+export const useAlbumsStore = defineStore('albums', {
+  state: () => ({
+    albums: [],
+    currentAlbum: null,
+    loading: false,
+    error: null,
+    pagination: {
+      page: 1,
+      size: 20,
+      total: 0,
+      pages: 0
+    },
+    filters: {
+      genre: null,
+      year: null,
+      review_source: null,
+      hasAppleMusic: false
+    }
+  }),
+  
+  getters: {
+    getAlbumById: (state) => (id) => {
+      return state.albums.find(album => album.id === id) || null
+    },
+    
+    hasNextPage: (state) => {
+      return state.pagination.page < state.pagination.pages
+    },
+    
+    hasPreviousPage: (state) => {
+      return state.pagination.page > 1
+    }
+  },
+  
+  actions: {
+    async fetchAlbums() {
+      this.loading = true
+      this.error = null
+      
+      try {
+        const { page, size } = this.pagination
+        const { genre, year, review_source, hasAppleMusic } = this.filters
+        const filters = {}
+        
+        if (genre) filters.genre = genre
+        if (year) filters.year = year
+        if (review_source) filters.review_source = review_source
+        
+        // Always include hasAppleMusic if it's true, but not if it's false
+        if (hasAppleMusic === true) {
+          filters.hasAppleMusic = 'true'
+          console.log('Adding hasAppleMusic=true filter')
+        }
+        
+        console.log('Fetching albums with:', { page, size, filters })
+        const response = await albumsApi.getAlbums(page, size, filters)
+        console.log('API response:', response)
+        
+        // Ensure genre info is present in each album
+        response.items.forEach(album => {
+          console.log(`Album ${album.id} (${album.band_name} - ${album.album_name}):`, {
+            genre: album.genre,
+            hasReviews: !!album.reviews && album.reviews.length > 0,
+            reviews: album.reviews
+          })
+          
+          // Ensure genre is not undefined
+          if (album.genre === undefined) {
+            console.warn(`Missing genre for album ${album.id}`)
+            album.genre = 'Unknown genre'
+          }
+          
+          // Ensure reviews are properly structured
+          if (album.reviews && album.reviews.length > 0) {
+            album.reviews.forEach(review => {
+              if (review.author === undefined) {
+                console.warn(`Missing author for review in album ${album.id}`)
+                review.author = 'Unknown author'
+              }
+            })
+          }
+        })
+        
+        // Check for duplicates in the response
+        const albumIds = response.items.map(album => album.id)
+        const duplicateCheck = {}
+        const duplicates = []
+        
+        albumIds.forEach(id => {
+          if (duplicateCheck[id]) {
+            duplicateCheck[id]++
+            duplicates.push(id)
+          } else {
+            duplicateCheck[id] = 1
+          }
+        })
+        
+        if (duplicates.length > 0) {
+          console.warn('Duplicate albums in API response:', duplicates)
+          console.warn('Albums with these IDs:', response.items.filter(album => duplicates.includes(album.id)))
+        }
+        
+        this.albums = response.items
+        this.pagination = {
+          page: response.page,
+          size: response.size,
+          total: response.total,
+          pages: response.pages
+        }
+      } catch (error) {
+        this.error = error.message || 'Failed to fetch albums'
+        console.error('Error in fetchAlbums:', error)
+        console.error('Error details:', {
+          status: error.response?.status,
+          statusText: error.response?.statusText,
+          data: error.response?.data,
+          message: error.message
+        })
+      } finally {
+        this.loading = false
+      }
+    },
+    
+    async fetchAlbumDetails(albumId) {
+      this.loading = true
+      this.error = null
+      
+      try {
+        const albumDetails = await albumsApi.getAlbumDetails(albumId)
+        console.log('Album details response:', albumDetails)
+        
+        // Ensure genre is not undefined
+        if (albumDetails.genre === undefined) {
+          console.warn(`Missing genre for album ${albumId}`)
+          albumDetails.genre = 'Unknown genre'
+        }
+        
+        // Ensure reviews are properly structured
+        if (albumDetails.reviews && albumDetails.reviews.length > 0) {
+          albumDetails.reviews.forEach(review => {
+            if (review.author === undefined) {
+              console.warn(`Missing author for review in album ${albumId}`)
+              review.author = 'Unknown author'
+            }
+          })
+        }
+        
+        this.currentAlbum = albumDetails
+      } catch (error) {
+        this.error = error.message || `Failed to fetch album ${albumId}`
+        console.error('Error in fetchAlbumDetails:', error)
+      } finally {
+        this.loading = false
+      }
+    },
+    
+    setPage(page) {
+      this.pagination.page = page
+      this.fetchAlbums()
+    },
+    
+    nextPage() {
+      if (this.hasNextPage) {
+        this.pagination.page++
+        this.fetchAlbums()
+      }
+    },
+    
+    previousPage() {
+      if (this.hasPreviousPage) {
+        this.pagination.page--
+        this.fetchAlbums()
+      }
+    },
+    
+    setFilters(filters) {
+      this.filters = { ...this.filters, ...filters }
+      this.pagination.page = 1  // Reset to first page when filters change
+      this.fetchAlbums()
+    },
+    
+    clearFilters() {
+      this.filters = {
+        genre: null,
+        year: null,
+        review_source: null,
+        hasAppleMusic: false
+      }
+      this.pagination.page = 1
+      this.fetchAlbums()
+    }
+  }
+}) 

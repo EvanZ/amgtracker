@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apple Music Embed Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #1a1a1a;
+            color: #fff;
+        }
+        h1 {
+            color: #ddd;
+        }
+        .container {
+            margin: 20px 0;
+            padding: 20px;
+            background-color: #222;
+            border-radius: 8px;
+        }
+        .embed-container {
+            margin: 20px 0;
+            width: 100%;
+        }
+        pre {
+            background-color: #333;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            color: #ddd;
+        }
+        code {
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <h1>Apple Music Embed Test</h1>
+    
+    <div class="container">
+        <h2>Testing Embed for Nite - Wrath and Ruin (Album ID: 1785928823)</h2>
+        
+        <p>The iframe below should display Apple Music controls:</p>
+        
+        <div class="embed-container">
+            <iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" 
+                   frameborder="0" 
+                   height="450" 
+                   style="width:100%;max-width:660px;overflow:hidden;border-radius:10px;" 
+                   sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" 
+                   src="https://embed.music.apple.com/us/album/wrath-and-ruin/1785928823">
+            </iframe>
+        </div>
+        
+        <h3>Code Used:</h3>
+        <pre><code>&lt;iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" 
+       frameborder="0" 
+       height="450" 
+       style="width:100%;max-width:660px;overflow:hidden;border-radius:10px;" 
+       sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" 
+       src="https://embed.music.apple.com/us/album/wrath-and-ruin/1785928823"&gt;
+&lt;/iframe&gt;</code></pre>
+    </div>
+    
+    <div class="container">
+        <h2>How to integrate this in your Vue component</h2>
+        <p>For the AlbumDetailsView.vue component, make sure:</p>
+        <ol>
+            <li>The iframe HTML is properly sanitized using v-html</li>
+            <li>The containing div has appropriate styles</li>
+            <li>The album_id in the src URL is correct</li>
+        </ol>
+        <p>Implementation in Vue:</p>
+        <pre><code>&lt;!-- In your template --&gt;
+&lt;div class="apple-music-embed"&gt;
+  &lt;h3&gt;Preview on Apple Music&lt;/h3&gt;
+  &lt;div class="embed-container" v-html="sanitizedEmbedCode"&gt;&lt;/div&gt;
+&lt;/div&gt;
+
+&lt;!-- In your script --&gt;
+const sanitizedEmbedCode = computed(() => {
+  if (!album.value?.apple_music_id) return '';
+  
+  // Generate the embed code using the album's Apple Music ID
+  return `&lt;iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" 
+          frameborder="0" 
+          height="450" 
+          style="width:100%;max-width:660px;overflow:hidden;border-radius:10px;" 
+          sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" 
+          src="https://embed.music.apple.com/us/album/${album.value.apple_music_id}"&gt;
+          &lt;/iframe&gt;`;
+});</code></pre>
+    </div>
+</body>
+</html> 

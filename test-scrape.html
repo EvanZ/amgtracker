@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scrape API Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #1a1a1a;
+            color: #fff;
+        }
+        h1, h2 {
+            color: #ddd;
+        }
+        .container {
+            margin: 20px 0;
+            padding: 20px;
+            background-color: #222;
+            border-radius: 8px;
+        }
+        pre {
+            background-color: #333;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            color: #ddd;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        button {
+            background-color: #2a6496;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background-color: #1d4b72;
+        }
+        input {
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #444;
+            background-color: #333;
+            color: white;
+            width: 200px;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Scrape API Test</h1>
+    
+    <div class="container">
+        <h2>Test Scrape Endpoint</h2>
+        <div style="margin-bottom: 20px;">
+            <label for="cutoff-date">Cutoff Date (YYYY-MM-DD):</label>
+            <input type="text" id="cutoff-date" value="">
+            <script>
+              // Set default date to be 30 days ago
+              (function() {
+                const today = new Date();
+                const defaultDate = new Date(today);
+                defaultDate.setDate(today.getDate() - 30);
+                
+                // Format as YYYY-MM-DD
+                const year = defaultDate.getFullYear();
+                const month = String(defaultDate.getMonth() + 1).padStart(2, '0');
+                const day = String(defaultDate.getDate()).padStart(2, '0');
+                
+                document.getElementById('cutoff-date').value = `${year}-${month}-${day}`;
+              })();
+            </script>
+        </div>
+        
+        <button onclick="startScraping()">Start Scraping</button>
+        
+        <h3>Request Details:</h3>
+        <pre id="request-details">Not sent yet</pre>
+        
+        <h3>API Response:</h3>
+        <pre id="api-response">No response yet</pre>
+    </div>
+    
+    <script>
+        // Start the scraping process
+        async function startScraping() {
+            const cutoffDate = document.getElementById('cutoff-date').value;
+            const apiUrl = 'http://localhost:8000/scrape';
+            
+            const requestBody = {
+                cutoff_date: cutoffDate
+            };
+            
+            // Display request details
+            document.getElementById('request-details').textContent = 
+                `URL: ${apiUrl}\nMethod: POST\nBody: ${JSON.stringify(requestBody, null, 2)}`;
+            
+            document.getElementById('api-response').textContent = 'Sending request...';
+            
+            try {
+                console.log('Sending request to:', apiUrl);
+                console.log('Request body:', requestBody);
+                
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify(requestBody)
+                });
+                
+                console.log('Response status:', response.status);
+                const data = await response.json();
+                console.log('Response data:', data);
+                
+                // Display the response
+                document.getElementById('api-response').textContent = JSON.stringify(data, null, 2);
+                
+            } catch (error) {
+                console.error('API request failed:', error);
+                document.getElementById('api-response').textContent = `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html> 

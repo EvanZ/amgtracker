@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Album API Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #1a1a1a;
+            color: #fff;
+        }
+        h1, h2 {
+            color: #ddd;
+        }
+        .container {
+            margin: 20px 0;
+            padding: 20px;
+            background-color: #222;
+            border-radius: 8px;
+        }
+        pre {
+            background-color: #333;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            color: #ddd;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        button {
+            background-color: #2a6496;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background-color: #1d4b72;
+        }
+        .input-group {
+            margin-bottom: 15px;
+        }
+        input {
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #444;
+            background-color: #333;
+            color: white;
+            width: 100px;
+            margin-right: 10px;
+        }
+        label {
+            margin-right: 10px;
+        }
+        .embed-container {
+            margin: 20px 0;
+        }
+        .embed-test-button {
+            margin-top: 10px;
+            background-color: #fa586a;
+        }
+        .embed-test-button:hover {
+            background-color: #e83a4d;
+        }
+    </style>
+</head>
+<body>
+    <h1>Album API Test</h1>
+    
+    <div class="container">
+        <h2>Test Album API Endpoint</h2>
+        <div class="input-group">
+            <label for="album-id">Album ID:</label>
+            <input type="number" id="album-id" value="2252">
+            <button onclick="fetchAlbum()">Fetch Album</button>
+        </div>
+        
+        <h3>API Response:</h3>
+        <pre id="api-response">Loading...</pre>
+        
+        <div id="apple-music-fields" style="display: none;">
+            <h3>Apple Music Details:</h3>
+            <ul id="apple-music-details"></ul>
+            
+            <h3>Test Embed:</h3>
+            <button onclick="testEmbed()" class="embed-test-button">Insert Embed Directly</button>
+            <div class="embed-container" id="embed-container"></div>
+        </div>
+    </div>
+    
+    <script>
+        // Fetch album details from the API
+        async function fetchAlbum() {
+            const albumId = document.getElementById('album-id').value;
+            const apiUrl = `http://localhost:8000/albums/${albumId}`;
+            
+            document.getElementById('api-response').textContent = 'Loading...';
+            document.getElementById('apple-music-fields').style.display = 'none';
+            
+            try {
+                const response = await fetch(apiUrl);
+                const data = await response.json();
+                
+                // Display the full response
+                document.getElementById('api-response').textContent = JSON.stringify(data, null, 2);
+                
+                // Check for Apple Music fields
+                if (data) {
+                    const appleMusicDetails = document.getElementById('apple-music-details');
+                    appleMusicDetails.innerHTML = '';
+                    
+                    // Check specific fields
+                    const fields = [
+                        { name: 'apple_music_id', label: 'Apple Music ID' },
+                        { name: 'apple_music_url', label: 'Apple Music URL' },
+                        { name: 'embed_code', label: 'Embed Code' }
+                    ];
+                    
+                    let hasAppleMusicData = false;
+                    
+                    fields.forEach(field => {
+                        const li = document.createElement('li');
+                        li.innerHTML = `<strong>${field.label}:</strong> `;
+                        
+                        if (data[field.name]) {
+                            hasAppleMusicData = true;
+                            if (field.name === 'embed_code') {
+                                li.innerHTML += `Present (${data[field.name].length} characters)`;
+                            } else {
+                                li.innerHTML += data[field.name];
+                            }
+                        } else {
+                            li.innerHTML += '<span style="color: #ff6b6b;">Not found</span>';
+                        }
+                        
+                        appleMusicDetails.appendChild(li);
+                    });
+                    
+                    document.getElementById('apple-music-fields').style.display = hasAppleMusicData ? 'block' : 'none';
+                    
+                    // Store the Apple Music ID for embed testing
+                    window.currentAppleMusicId = data.apple_music_id || null;
+                }
+                
+            } catch (error) {
+                document.getElementById('api-response').textContent = `Error: ${error.message}`;
+                console.error('API request failed:', error);
+            }
+        }
+        
+        // Test embedding the Apple Music iframe directly
+        function testEmbed() {
+            const embedContainer = document.getElementById('embed-container');
+            embedContainer.innerHTML = '';
+            
+            if (!window.currentAppleMusicId) {
+                embedContainer.innerHTML = '<p style="color: #ff6b6b;">No Apple Music ID available</p>';
+                return;
+            }
+            
+            // Create iframe element
+            const iframe = document.createElement('iframe');
+            iframe.allow = "autoplay *; encrypted-media *; fullscreen *; clipboard-write";
+            iframe.frameBorder = "0";
+            iframe.height = "450";
+            iframe.style.width = "100%";
+            iframe.style.maxWidth = "660px";
+            iframe.style.overflow = "hidden";
+            iframe.style.borderRadius = "10px";
+            iframe.style.backgroundColor = "#000";
+            iframe.sandbox = "allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation";
+            iframe.src = `https://embed.music.apple.com/us/album/${window.currentAppleMusicId}`;
+            
+            // Log for debugging
+            console.log('Inserting iframe with src:', iframe.src);
+            
+            // Append to container
+            embedContainer.appendChild(iframe);
+        }
+        
+        // Auto-fetch on load
+        document.addEventListener('DOMContentLoaded', fetchAlbum);
+    </script>
+</body>
+</html> 
