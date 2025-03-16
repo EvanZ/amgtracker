@@ -2,11 +2,10 @@
   <div class="app">
     <header>
       <div class="logo">
-        <h1>Monthly Best Metal Albums</h1>
+        <h1>AngryMetalGuy Tracker</h1>
       </div>
       <nav>
         <router-link to="/">Home</router-link>
-        <router-link to="/albums">Albums</router-link>
         <router-link to="/apple-music">Apple Music</router-link>
       </nav>
     </header>
@@ -16,7 +15,7 @@
     </main>
     
     <footer>
-      <p>© {{ currentYear }} Monthly Best Metal Albums | A tracker for the best new metal releases</p>
+      <p>© {{ currentYear }} AngryMetalGuy Tracker | A tracker for the best new metal releases</p>
     </footer>
   </div>
 </template>

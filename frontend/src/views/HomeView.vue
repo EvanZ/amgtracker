@@ -6,7 +6,7 @@
       
       <div class="scrape-section">
         <div class="date-filter">
-          <label for="cutoff-date">Scrape reviews from:</label>
+          <label for="cutoff-date">Date:</label>
           <input 
             type="date" 
             id="cutoff-date" 
@@ -31,9 +31,16 @@
         </div>
         
         <div class="filter-group apple-music-filter">
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="filters.hasAppleMusic" @change="applyFilters">
-            <span class="checkbox-text">Show only albums with Apple Music</span>
+          <label class="toggle-label">
+            <span class="toggle-text">Apple Music Only</span>
+            <div class="toggle-wrapper">
+              <input type="checkbox" class="toggle-input" v-model="filters.hasAppleMusic" @change="applyFilters">
+              <div class="toggle-container">
+                <span class="toggle-switch">
+                  <i class="fab fa-apple apple-icon"></i>
+                </span>
+              </div>
+            </div>
           </label>
         </div>
         
@@ -70,6 +77,9 @@
             <div class="card-image">
               <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="`${album.band_name} - ${album.album_name}`">
               <div v-if="album.avg_rating" class="album-rating">{{ formatRating(album.avg_rating) }}</div>
+              <div v-if="album.apple_music_url" class="apple-music-badge">
+                <i class="fab fa-apple"></i>
+              </div>
             </div>
             <div class="card-content">
               <h3 class="card-title">{{ album.band_name }}</h3>
@@ -83,11 +93,11 @@
                 </p>
               </div>
               <p v-if="album.genre" class="genre">{{ album.genre }}</p>
-              <div class="card-footer">
+              <!-- <div class="card-footer">
                 <p v-if="getReviewSources(album)" class="review-source">
                   {{ getReviewSources(album) }}
                 </p>
-              </div>
+              </div> -->
             </div>
           </router-link>
         </div>
@@ -421,6 +431,11 @@ export default {
       }
     })
     
+    // Watch for Apple Music filter changes for debugging
+    watch(() => filters.value.hasAppleMusic, (newValue) => {
+      console.log('Apple Music filter changed:', newValue);
+    });
+    
     // Return values and methods for the template
     return {
       albums,
@@ -523,15 +538,84 @@ export default {
   color: var(--light-text);
 }
 
-.checkbox-label {
+.toggle-label {
   display: flex;
   align-items: center;
   cursor: pointer;
+  gap: 10px;
+  user-select: none;
 }
 
-.checkbox-text {
-  margin-left: 0.5rem;
+.toggle-text {
+  margin-right: 10px;
   color: var(--light-text);
+  font-weight: bold;
+}
+
+.toggle-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.toggle-input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+  z-index: 1;
+}
+
+.toggle-container {
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 24px;
+  border-radius: 12px;
+  background-color: #444;
+  transition: background-color 0.3s ease;
+}
+
+.toggle-switch {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: white;
+  transition: transform 0.3s ease, background-color 0.3s ease;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Apple icon styling */
+.apple-icon {
+  color: var(--accent-color);
+  font-size: 14px;
+  opacity: 0;
+  transition: opacity 0.3s ease, color 0.3s ease, transform 0.3s ease;
+  transform: scale(0.5);
+}
+
+/* When checked - background color change */
+.toggle-input:checked ~ .toggle-container {
+  background-color: var(--accent-color);
+}
+
+/* When checked - switch movement */
+.toggle-input:checked ~ .toggle-container .toggle-switch {
+  transform: translateX(22px);
+  background-color: white;
+}
+
+/* Show Apple icon when toggle is on with animation and higher specificity */
+.toggle-label .toggle-input:checked ~ .toggle-container .toggle-switch .apple-icon {
+  opacity: 1 !important;
+  color: var(--accent-color) !important;
+  transform: scale(1) !important;
 }
 
 .sort-info {
@@ -949,5 +1033,31 @@ export default {
   right: -1em;
   top: 0.5em;
   font-size: 14px;
+}
+
+.apple-music-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background-color: rgba(0, 0, 0, 0.7);
+  color: white;
+  font-size: 1rem;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  z-index: 2;
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.apple-music-badge:hover {
+  transform: scale(1.2);
+  background-color: rgba(0, 0, 0, 0.9);
+}
+
+.apple-music-badge i {
+  margin: 0;
 }
 </style> 
