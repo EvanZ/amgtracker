@@ -39,8 +39,9 @@ export default {
   --secondary-color: #333;
   --accent-color: #c20000;
   --text-color: #f0f0f0;
-  --light-text: #999;
+  --light-text: #dddddd;
   --border-color: #444;
+  --error-color: #ffffff;
 }
 
 * {
@@ -85,20 +86,17 @@ nav {
 }
 
 nav a {
+  margin: 0 1rem;
   color: var(--text-color);
   text-decoration: none;
-  font-weight: 500;
-  transition: color 0.3s;
-  padding: 0.5rem 0;
-  position: relative;
+  font-weight: bold;
+  transition: color 0.3s ease;
 }
 
-nav a:hover {
-  color: var(--accent-color);
-}
-
+nav a:hover,
 nav a.router-link-active {
-  color: var(--accent-color);
+  color: #ffffff;
+  text-decoration: underline;
 }
 
 nav a.router-link-active::after {
@@ -146,5 +144,40 @@ footer {
   main {
     padding: 1rem;
   }
+}
+
+.btn {
+  padding: 0.6rem 1.2rem;
+  border: none;
+  border-radius: 4px;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.btn-primary {
+  background-color: var(--accent-color);
+  color: white;
+  border: none;
+}
+
+.btn-primary:hover {
+  background-color: rgba(194, 0, 0, 0.8); /* Slightly transparent red for hover */
+  transform: translateY(-2px);
+}
+
+.btn-secondary {
+  background-color: transparent;
+  color: white;
+  border: 1px solid white;
+}
+
+.btn-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-2px);
 }
 </style> 

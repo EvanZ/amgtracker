@@ -12,7 +12,7 @@ class AngryMetalGuySpider(scrapy.Spider):
     start_urls = ["https://www.angrymetalguy.com/category/reviews/"]
     
     # Limit how many pages to crawl
-    MAX_PAGES = 3
+    MAX_PAGES = 30
     current_page = 0
     
     # Flag to track if we should stop due to reaching cutoff date

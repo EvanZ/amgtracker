@@ -12,7 +12,7 @@ const routes = [
   {
     path: '/albums',
     name: 'albums',
-    component: () => import('../views/AlbumsView.vue')
+    redirect: '/'
   },
   {
     path: '/albums/:id',

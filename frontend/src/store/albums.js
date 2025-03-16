@@ -103,7 +103,17 @@ export const useAlbumsStore = defineStore('albums', {
           console.warn('Albums with these IDs:', response.items.filter(album => duplicates.includes(album.id)))
         }
         
-        this.albums = response.items
+        // Update the store with the response data
+        if (page > 1) {
+          // For subsequent pages, append to existing albums
+          console.log(`Albums store: Appending ${response.items.length} items to existing ${this.albums.length} items`)
+          this.albums = [...this.albums, ...response.items]
+        } else {
+          // For the first page, replace existing albums
+          console.log(`Albums store: Setting ${response.items.length} items (first page)`)
+          this.albums = response.items
+        }
+        
         this.pagination = {
           page: response.page,
           size: response.size,

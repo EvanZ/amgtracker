@@ -4,7 +4,7 @@
       <h1>Discover the Best New Metal Albums</h1>
       <p>Stay updated with the latest and greatest releases across all metal genres</p>
       
-      <div class="actions">
+      <div class="scrape-section">
         <div class="date-filter">
           <label for="cutoff-date">Scrape reviews from:</label>
           <input 
@@ -19,19 +19,57 @@
           <i class="fas fa-sync-alt" :class="{ 'fa-spin': isLoading }"></i>
           {{ isLoading ? 'Scraping...' : 'Scrape New Reviews' }}
         </button>
-        <router-link to="/albums" class="btn btn-secondary">
-          <i class="fas fa-list"></i> Browse Albums
-        </router-link>
+      </div>
+      
+      <div class="filters">
+        <div class="filter-group">
+          <label for="year">Year</label>
+          <select id="year" v-model="filters.year" @change="applyFilters">
+            <option :value="null">All Years</option>
+            <option v-for="year in availableYears" :key="year" :value="year">{{ year }}</option>
+          </select>
+        </div>
+        
+        <div class="filter-group apple-music-filter">
+          <label class="checkbox-label">
+            <input type="checkbox" v-model="filters.hasAppleMusic" @change="applyFilters">
+            <span class="checkbox-text">Show only albums with Apple Music</span>
+          </label>
+        </div>
+        
+        <button @click="clearFilters" class="btn btn-secondary">
+          <i class="fas fa-times"></i> Clear Filters
+        </button>
       </div>
     </div>
     
-    <div class="featured-section" v-if="recentAlbums.length > 0">
-      <h2>Recently Added Albums</h2>
+    <p class="sort-info">Albums are sorted by most recent review date</p>
+    
+    <div v-if="loading && !albums.length" class="loading-container">
+      <div class="spinner"></div>
+      <p>Loading albums...</p>
+    </div>
+    
+    <div v-if="error" class="error-message">
+      {{ error }}
+    </div>
+    
+    <div v-else-if="albums.length === 0" class="no-results">
+      <p>No albums found. Try changing your filters or scrape new albums.</p>
+    </div>
+    
+    <div v-else class="albums-container">
       <div class="grid">
-        <div v-for="album in recentAlbums" :key="album.id" class="card">
+        <div v-for="album in uniqueAlbums" :key="album.id" 
+             class="card" 
+             :class="{
+               'card-cold': album.avg_rating && album.avg_rating <= 2.0,
+               'card-hot': album.avg_rating && album.avg_rating >= 4.0
+             }">
           <router-link :to="`/albums/${album.id}`">
             <div class="card-image">
               <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="`${album.band_name} - ${album.album_name}`">
+              <div v-if="album.avg_rating" class="album-rating">{{ formatRating(album.avg_rating) }}</div>
             </div>
             <div class="card-content">
               <h3 class="card-title">{{ album.band_name }}</h3>
@@ -46,8 +84,8 @@
               </div>
               <p v-if="album.genre" class="genre">{{ album.genre }}</p>
               <div class="card-footer">
-                <p v-if="album.avg_rating" class="rating">
-                  {{ formatRating(album.avg_rating) }}
+                <p v-if="getReviewSources(album)" class="review-source">
+                  {{ getReviewSources(album) }}
                 </p>
               </div>
             </div>
@@ -55,8 +93,31 @@
         </div>
       </div>
       
-      <div class="text-center mt-2">
-        <router-link to="/albums" class="btn btn-secondary">View All Albums</router-link>
+      <div ref="infiniteScrollTrigger" class="infinite-scroll-trigger">
+        <div v-if="pagination && pagination.page < pagination.pages" class="load-more-indicator">
+          <i class="fas fa-arrow-down"></i> Scroll for more albums
+        </div>
+      </div>
+      
+      <div v-if="pagination && pagination.page < pagination.pages && !loading" class="load-more-container">
+        <button @click="loadMoreAlbums" class="btn btn-secondary load-more-btn">
+          <i class="fas fa-plus-circle"></i> Load More Albums
+        </button>
+      </div>
+      
+      <div v-if="loading && albums.length > 0" class="loading-more">
+        <i class="fas fa-spinner fa-spin"></i> Loading more albums...
+      </div>
+      
+      <div v-if="debug" class="pagination-debug">
+        <p>
+          <strong>Page:</strong> {{ pagination?.page || 0 }} / {{ pagination?.pages || 0 }} |
+          <strong>Total Albums:</strong> {{ pagination?.total || 0 }} |
+          <strong>Current Loaded:</strong> {{ albums.length }}
+        </p>
+        <p v-if="pagination && pagination.page >= pagination.pages" class="end-message">
+          <i class="fas fa-check-circle"></i> You've reached the end of the albums list.
+        </p>
       </div>
     </div>
     
@@ -81,20 +142,55 @@
 </template>
 
 <script>
-import { ref, onMounted, computed } from 'vue'
-import { albumsApi, scraperApi } from '../services/api'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { useAlbumsStore } from '../store/albums'
+import { storeToRefs } from 'pinia'
+import { scraperApi } from '../services/api'
+import { format } from 'date-fns'
 
 export default {
   name: 'HomeView',
   setup() {
-    const recentAlbums = ref([])
+    const albumsStore = useAlbumsStore()
+    const { albums, loading, error, pagination, filters } = storeToRefs(albumsStore)
+    const { fetchAlbums, nextPage, setFilters, clearFilters } = albumsStore
+    
     const isLoading = ref(false)
     const cutoffDate = ref(getDefaultDate())
+    const infiniteScrollTrigger = ref(null)
+    const observer = ref(null)
+    const debug = ref(true)
     
     // Format today's date for the max attribute of the date input
     const todayFormatted = computed(() => {
       const today = new Date()
       return formatDateForInput(today)
+    })
+    
+    // Available years for the year filter
+    const availableYears = computed(() => {
+      const currentYear = new Date().getFullYear()
+      const years = []
+      for (let year = currentYear; year >= currentYear - 5; year--) {
+        years.push(year)
+      }
+      return years
+    })
+    
+    // Ensure we have unique albums
+    const uniqueAlbums = computed(() => {
+      // Create a Map to store unique albums by ID
+      const uniqueMap = new Map();
+      
+      // Process each album, keeping only the first occurrence by ID
+      albums.value.forEach(album => {
+        if (!uniqueMap.has(album.id)) {
+          uniqueMap.set(album.id, album);
+        }
+      });
+      
+      // Convert the Map values back to an array
+      return Array.from(uniqueMap.values());
     })
     
     // Get a default date (1 month ago)
@@ -113,24 +209,62 @@ export default {
       return `${year}-${month}-${day}`
     }
     
-    const fetchRecentAlbums = async () => {
+    // Format date for display
+    const formatDate = (dateString) => {
       try {
-        const response = await albumsApi.getAlbums(1, 6)
-        recentAlbums.value = response.items
-        console.log('Recent albums:', recentAlbums.value)
-      } catch (error) {
-        console.error('Error fetching recent albums:', error)
+        const date = new Date(dateString)
+        return format(date, 'MMM d, yyyy')
+      } catch (e) {
+        return dateString
       }
     }
     
+    // Format rating for display
+    const formatRating = (rating) => {
+      return rating ? rating.toFixed(1) : 'N/A'
+    }
+    
+    // Get review sources
+    const getReviewSources = (album) => {
+      if (album.reviews && album.reviews.length > 0) {
+        // Get unique sources
+        const sources = [...new Set(album.reviews.map(review => review.source))]
+        return sources.join(', ')
+      }
+      return null
+    }
+    
+    // Get most recent review date
+    const getReviewDate = (album) => {
+      if (album.reviews && album.reviews.length > 0) {
+        // Filter reviews with valid dates
+        const reviewsWithDates = album.reviews
+          .filter(review => review.review_date)
+          .map(review => ({
+            ...review,
+            date: new Date(review.review_date)
+          }))
+        
+        if (reviewsWithDates.length === 0) return null
+        
+        // Sort by date descending and get the most recent one
+        reviewsWithDates.sort((a, b) => b.date - a.date)
+        return reviewsWithDates[0].review_date
+      }
+      return null
+    }
+    
+    // Apply filters
+    const applyFilters = () => {
+      albumsStore.setFilters({ ...filters.value })
+    }
+    
+    // Start scraping
     const startScraping = async () => {
       isLoading.value = true
       try {
-        // Add detailed logging
         console.log("Starting scrape operation with cutoff date:", cutoffDate.value)
         
-        // Try using fetch directly instead of the API service
-        console.log("Using fetch directly to call /scrape endpoint")
         const response = await fetch('/scrape', {
           method: 'POST',
           headers: {
@@ -147,10 +281,12 @@ export default {
         // Show an alert to the user
         alert(`Scraping started! Cutoff date: ${cutoffDate.value}`)
         
-        // Fetch recent albums after a delay (to give the scraper time to work)
+        // Fetch albums after a delay (to give the scraper time to work)
         setTimeout(() => {
-          console.log("Fetching recent albums after scrape...")
-          fetchRecentAlbums()
+          console.log("Fetching albums after scrape...")
+          // Reset to page 1 to show newest albums
+          albumsStore.setPage(1)
+          fetchAlbums()
           isLoading.value = false
         }, 3000)
       } catch (error) {
@@ -173,67 +309,143 @@ export default {
       }
     }
     
-    const formatRating = (rating) => {
-      return rating ? rating.toFixed(1) : 'N/A'
-    }
-    
-    const getReviewSources = (album) => {
-      if (album.reviews && album.reviews.length > 0) {
-        // Get unique sources
-        const sources = [...new Set(album.reviews.map(review => review.source))]
-        return sources.join(', ')
+    // Setup intersection observer for infinite scrolling
+    const setupInfiniteScroll = () => {
+      // Disconnect existing observer if any
+      if (observer.value) {
+        observer.value.disconnect()
+        console.log('Infinite scroll: Disconnected previous observer')
       }
-      return null
-    }
-    
-    const getReviewDate = (album) => {
-      if (album.reviews && album.reviews.length > 0) {
-        // Filter reviews with valid dates
-        const reviewsWithDates = album.reviews
-          .filter(review => review.review_date)
-          .map(review => ({
-            ...review,
-            date: new Date(review.review_date)
-          }))
-        
-        if (reviewsWithDates.length === 0) return null
-        
-        // Sort by date descending and get the most recent one
-        reviewsWithDates.sort((a, b) => b.date - a.date)
-        return reviewsWithDates[0].review_date
-      }
-      return null
-    }
-    
-    const formatDate = (dateString) => {
-      if (!dateString) return 'Unknown date'
       
-      try {
-        const date = new Date(dateString)
-        return new Intl.DateTimeFormat('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric'
-        }).format(date)
-      } catch (e) {
-        return dateString
+      // Only set up the observer if we have more pages to load
+      if (pagination.value.page >= pagination.value.pages) {
+        console.log('Infinite scroll: All pages loaded, no need for observer', pagination.value)
+        return;
+      }
+      
+      // Setup new observer
+      observer.value = new IntersectionObserver((entries) => {
+        console.log('Infinite scroll: Observer callback triggered', {
+          isIntersecting: entries[0].isIntersecting,
+          isLoading: loading.value,
+          currentPage: pagination.value.page,
+          totalPages: pagination.value.pages,
+          hasNextPage: pagination.value.page < pagination.value.pages
+        })
+        
+        // If the trigger element is visible and we're not already loading
+        if (entries[0].isIntersecting && !loading.value && pagination.value.page < pagination.value.pages) {
+          console.log('Infinite scroll: Loading next page', pagination.value.page + 1)
+          nextPage()
+        }
+      }, {
+        root: null, // Use viewport as root
+        rootMargin: '0px 0px 300px 0px', // Load more when within 300px of bottom (increased from 200px)
+        threshold: 0.1 // Trigger when 10% of the element is visible
+      })
+      
+      // Start observing the trigger element
+      if (infiniteScrollTrigger.value) {
+        observer.value.observe(infiniteScrollTrigger.value)
+        console.log('Infinite scroll: Started observing trigger element')
+      } else {
+        console.warn('Infinite scroll: Trigger element not found in DOM')
+      }
+      
+      // Check if content is shorter than viewport, which would prevent infinite scroll from triggering
+      setTimeout(() => {
+        const windowHeight = window.innerHeight;
+        const documentHeight = document.documentElement.scrollHeight;
+        const bottomTriggerVisible = documentHeight <= windowHeight;
+        
+        console.log('Infinite scroll: Content height check', {
+          windowHeight,
+          documentHeight,
+          bottomTriggerVisible
+        });
+        
+        // If the bottom trigger is immediately visible without scrolling,
+        // we should load the next page immediately
+        if (bottomTriggerVisible && !loading.value && pagination.value.page < pagination.value.pages) {
+          console.log('Infinite scroll: Content shorter than viewport, loading next page immediately');
+          nextPage();
+        }
+      }, 300); // Delay to ensure DOM is fully rendered
+    }
+    
+    // Watch for changes in the albums array or pagination to update the infinite scroll
+    watch(
+      [
+        () => albums.value.length,
+        () => pagination.value.page,
+        () => pagination.value.pages
+      ],
+      () => {
+        console.log('Albums or pagination changed:', {
+          albumCount: albums.value.length,
+          page: pagination.value.page,
+          pages: pagination.value.pages
+        })
+        
+        nextTick(() => {
+          console.log('Next tick after albums/pagination change, setting up infinite scroll')
+          setupInfiniteScroll()
+        })
+      }
+    )
+    
+    // Function to manually load more albums
+    const loadMoreAlbums = () => {
+      console.log('Manual load more triggered')
+      if (pagination.value.page < pagination.value.pages && !loading.value) {
+        nextPage()
       }
     }
     
-    onMounted(() => {
-      fetchRecentAlbums()
+    // Load initial data on component mount
+    onMounted(async () => {
+      try {
+        await fetchAlbums() // Make sure data is loaded when component mounts
+        nextTick(() => {
+          setupInfiniteScroll() // Setup infinite scroll after data is loaded
+        })
+      } catch (err) {
+        console.error('Error loading initial data:', err)
+      }
     })
     
+    onUnmounted(() => {
+      // Clean up observer
+      if (observer.value) {
+        observer.value.disconnect()
+      }
+    })
+    
+    // Return values and methods for the template
     return {
-      recentAlbums,
-      isLoading,
+      albums,
+      uniqueAlbums,
+      loading,
+      error,
+      pagination,
+      filters,
       cutoffDate,
+      isLoading,
       todayFormatted,
+      availableYears,
+      infiniteScrollTrigger,
+      debug,
+      
+      fetchAlbums,
       startScraping,
+      formatDate,
       formatRating,
       getReviewSources,
       getReviewDate,
-      formatDate
+      applyFilters,
+      clearFilters,
+      loadMoreAlbums,
+      nextPage
     }
   }
 }
@@ -242,8 +454,8 @@ export default {
 <style scoped>
 .hero {
   text-align: center;
-  padding: 3rem 1rem;
-  margin-bottom: 2rem;
+  padding: 2rem 1rem;
+  margin-bottom: 1.5rem;
   background-color: var(--secondary-color);
   border-radius: 8px;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
@@ -259,31 +471,39 @@ export default {
 .hero p {
   font-size: 1.2rem;
   max-width: 600px;
-  margin: 0 auto 2rem;
+  margin: 0 auto 1.5rem;
   color: var(--light-text);
 }
 
-.actions {
+.scrape-section {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
   gap: 1rem;
-  justify-content: center;
-  align-items: center;
+  margin-bottom: 1.5rem;
 }
 
-.date-filter {
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+}
+
+.filter-group {
   display: flex;
   align-items: center;
-  margin-bottom: 1rem;
-  justify-content: center;
 }
 
-.date-filter label {
+.filter-group label {
   margin-right: 0.5rem;
-  font-weight: bold;
   color: var(--light-text);
+  font-weight: bold;
 }
 
+.filter-group select, 
 .date-input {
   padding: 0.5rem;
   border: 1px solid #444;
@@ -292,71 +512,177 @@ export default {
   color: var(--light-text);
 }
 
-.featured-section, .about-section {
-  margin-bottom: 3rem;
+.date-filter {
+  display: flex;
+  align-items: center;
 }
 
-.featured-section h2, .about-section h2 {
-  font-family: 'Cinzel', serif;
-  margin-bottom: 1.5rem;
-  text-align: center;
-}
-
-.genre {
+.date-filter label {
+  margin-right: 0.5rem;
+  font-weight: bold;
   color: var(--light-text);
-  font-size: 0.9rem;
 }
 
-.review-source {
-  font-size: 0.85rem;
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.checkbox-text {
+  margin-left: 0.5rem;
+  color: var(--light-text);
+}
+
+.sort-info {
+  text-align: center;
+  margin-bottom: 1rem;
   color: var(--light-text);
   font-style: italic;
 }
 
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-
-.about-section {
-  background-color: var(--secondary-color);
+.loading-container {
+  text-align: center;
   padding: 2rem;
-  border-radius: 8px;
+  margin: 2rem 0;
 }
 
-.about-section p, .about-section ul {
+.loading-more {
+  text-align: center;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+
+.spinner {
+  display: inline-block;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto;
+  border: 4px solid rgba(0, 0, 0, 0.1);
+  border-radius: 50%;
+  border-top-color: var(--primary-color);
+  animation: spin 1s ease-in-out infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.error-message {
+  text-align: center;
+  padding: 2rem;
+  margin: 2rem 0;
+  color: var(--error-color);
+}
+
+.no-results {
+  text-align: center;
+  padding: 2rem;
+  margin: 2rem 0;
+}
+
+.albums-container {
+  margin-bottom: 2rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 1.5rem;
   margin-bottom: 1rem;
 }
 
-.about-section ul {
-  padding-left: 1.5rem;
+.card {
+  background-color: var(--secondary-color);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform 0.3s ease;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
 }
 
-.about-section li {
-  margin-bottom: 0.5rem;
+.card:hover {
+  transform: translateY(-5px);
 }
 
-@media (min-width: 576px) {
-  .actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  
-  .date-filter {
-    margin-bottom: 0;
-  }
+.card a {
+  text-decoration: none;
+  color: inherit;
 }
 
-@media (max-width: 768px) {
-  .hero h1 {
-    font-size: 1.8rem;
-  }
-  
-  .hero p {
-    font-size: 1rem;
-  }
+.card-image {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px 6px 0 0;
+  height: 200px;
+}
+
+.card-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.card:hover .card-image img {
+  transform: scale(1.05);
+}
+
+.album-rating {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background-color: rgba(0, 0, 0, 0.8);
+  color: white;
+  font-size: 1.2rem;
+  font-weight: bold;
+  padding: 4px 8px;
+  border-radius: 4px;
+  z-index: 2;
+}
+
+.card-content {
+  padding: 1rem;
+}
+
+.card-title {
+  font-family: 'Cinzel', serif;
+  margin: 0 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.album-name {
+  color: var(--light-text);
+  margin: 0 0 0.5rem;
+}
+
+.infinite-scroll-trigger {
+  width: 100%;
+  height: 60px;
+  margin-top: 20px;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.load-more-indicator {
+  color: #ffffff;
+  font-size: 0.9rem;
+  padding: 0.5rem 1rem;
+  border-radius: 20px;
+  background-color: rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.load-more-indicator i {
+  animation: bounce 1s infinite alternate;
+}
+
+@keyframes bounce {
+  from { transform: translateY(-3px); }
+  to { transform: translateY(3px); }
 }
 
 .date-section {
@@ -374,11 +700,254 @@ export default {
 }
 
 .review-date {
-  color: var(--accent-color);
+  color: #ffffff;
   font-weight: 500;
 }
 
 .review-date i, .release-date i {
   margin-right: 0.25rem;
+}
+
+.genre {
+  color: var(--light-text);
+  font-size: 0.9rem;
+  margin: 0.5rem 0;
+}
+
+.card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.rating {
+  font-weight: bold;
+  font-size: 1.2rem;
+  color: var(--text-color);
+}
+
+.review-source {
+  font-size: 0.85rem;
+  color: var(--light-text);
+  font-style: italic;
+}
+
+.about-section {
+  background-color: var(--secondary-color);
+  padding: 2rem;
+  border-radius: 8px;
+  margin-top: 3rem;
+}
+
+.about-section h2 {
+  font-family: 'Cinzel', serif;
+  margin-bottom: 1.5rem;
+  text-align: center;
+}
+
+.about-section p, .about-section ul {
+  margin-bottom: 1rem;
+}
+
+.about-section ul {
+  padding-left: 1.5rem;
+}
+
+.about-section li {
+  margin-bottom: 0.5rem;
+}
+
+.pagination-debug {
+  text-align: center;
+  margin-top: 1rem;
+  padding: 1rem;
+  background-color: var(--secondary-color);
+  border-radius: 8px;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+}
+
+.pagination-debug p {
+  margin: 0.5rem 0;
+}
+
+.pagination-debug strong {
+  font-weight: bold;
+}
+
+.end-message {
+  color: #ffffff;
+  font-style: italic;
+}
+
+.load-more-container {
+  display: flex;
+  justify-content: center;
+  margin-top: 2rem;
+}
+
+.load-more-btn {
+  padding: 0.8rem 1.5rem;
+  background-color: var(--secondary-color);
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  border-radius: 30px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: all 0.3s ease;
+}
+
+.load-more-btn:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: white;
+}
+
+.load-more-btn i {
+  font-size: 1.1rem;
+}
+
+@media (max-width: 768px) {
+  .hero h1 {
+    font-size: 1.8rem;
+  }
+  
+  .hero p {
+    font-size: 1rem;
+  }
+  
+  .scrape-section, .filters {
+    flex-direction: column;
+  }
+  
+  .filter-group {
+    width: 100%;
+    margin-bottom: 0.5rem;
+  }
+}
+
+/* Ice effect for cold-rated albums (rating <= 2.0) */
+.card-cold {
+  position: relative;
+  overflow: hidden;
+  border: none !important;
+  box-shadow: 0 0 15px 2px rgba(116, 215, 255, 0.6) !important;
+}
+
+.card-cold::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, 
+    rgba(116, 215, 255, 0.2), 
+    rgba(164, 226, 255, 0.7), 
+    rgba(116, 215, 255, 0.2)
+  );
+  z-index: 1;
+}
+
+.card-cold::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, 
+    rgba(116, 215, 255, 0.2), 
+    rgba(164, 226, 255, 0.7), 
+    rgba(116, 215, 255, 0.2)
+  );
+  z-index: 1;
+}
+
+.card-cold .card-content {
+  position: relative;
+  background: radial-gradient(
+    circle at bottom left,
+    rgba(164, 226, 255, 0.1),
+    transparent 50%
+  );
+}
+
+/* Flame effect for hot-rated albums (rating >= 4.0) */
+.card-hot {
+  position: relative;
+  overflow: hidden;
+  border: none !important;
+  box-shadow: 0 0 15px 2px rgba(255, 143, 63, 0.6) !important;
+}
+
+.card-hot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, 
+    rgba(255, 143, 63, 0.2), 
+    rgba(255, 106, 0, 0.7), 
+    rgba(255, 143, 63, 0.2)
+  );
+  z-index: 1;
+}
+
+.card-hot::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, 
+    rgba(255, 143, 63, 0.2), 
+    rgba(255, 106, 0, 0.7), 
+    rgba(255, 143, 63, 0.2)
+  );
+  z-index: 1;
+}
+
+.card-hot .card-content {
+  position: relative;
+  background: radial-gradient(
+    circle at bottom right,
+    rgba(255, 143, 63, 0.1),
+    transparent 50%
+  );
+}
+
+.card-hot .rating {
+  font-weight: bold;
+  position: relative;
+  display: inline-block;
+  padding: 2px 8px;
+}
+
+.card-hot .rating::after {
+  content: "🔥";
+  position: absolute;
+  right: -1em;
+  top: 0.5em;
+  font-size: 14px;
+}
+
+.card-cold .rating {
+  font-weight: bold;
+  position: relative;
+  display: inline-block;
+  padding: 2px 8px;
+}
+
+.card-cold .rating::after {
+  content: "💩";
+  position: absolute;
+  right: -1em;
+  top: 0.5em;
+  font-size: 14px;
 }
 </style> 

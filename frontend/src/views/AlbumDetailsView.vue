@@ -6,29 +6,32 @@
     
     <div v-else-if="error" class="error">
       <p>{{ error }}</p>
-      <router-link to="/albums" class="btn btn-secondary">
-        <i class="fas fa-arrow-left"></i> Back to Albums
+      <router-link to="/" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> Back to Home
       </router-link>
     </div>
     
     <div v-else-if="!album" class="not-found">
       <h2>Album Not Found</h2>
       <p>The album you're looking for doesn't exist or has been removed.</p>
-      <router-link to="/albums" class="btn btn-secondary">
-        <i class="fas fa-arrow-left"></i> Back to Albums
+      <router-link to="/" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> Back to Home
       </router-link>
     </div>
     
     <div v-else class="album-content">
       <div class="album-header">
-        <router-link to="/albums" class="back-link">
-          <i class="fas fa-arrow-left"></i> Back to Albums
+        <router-link to="/" class="back-link">
+          <i class="fas fa-arrow-left"></i> Back to Home
         </router-link>
       </div>
       
       <div class="album-grid">
         <div class="album-cover-section">
-          <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="album.album_name" class="album-cover">
+          <div class="album-cover-container">
+            <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="album.album_name" class="album-cover">
+            <div v-if="averageRating" class="album-rating">{{ averageRating }}</div>
+          </div>
           
           <div class="album-meta">
             <div v-if="mostRecentReviewDate" class="meta-item">
@@ -36,14 +39,14 @@
               <span>Review date: {{ formatDate(mostRecentReviewDate) }}</span>
             </div>
             
+            <div v-if="album.release_date" class="meta-item">
+              <i class="fas fa-calendar"></i>
+              <span>Release date: {{ formatDate(album.release_date) }}</span>
+            </div>
+            
             <div v-if="album.genre" class="meta-item">
               <i class="fas fa-tag"></i>
               <span>{{ album.genre }}</span>
-            </div>
-            
-            <div v-if="averageRating" class="meta-item">
-              <i class="fas fa-star"></i>
-              <span>{{ averageRating }}</span>
             </div>
             
             <div v-if="album.apple_music_url" class="meta-item">
@@ -82,31 +85,15 @@
           </div>
           
           <div v-if="reviews && reviews.length > 0" class="reviews">
-            <h3>Reviews ({{ reviews.length }})</h3>
+            <h3>Review</h3>
             
-            <div class="reviews-summary">
-              <div class="avg-rating">
-                <span class="label">Average Rating:</span>
-                <span class="value">{{ averageRating }}</span>
-              </div>
-              <div class="review-sources">
-                <span class="label">Sources:</span>
-                <span class="value">{{ reviewSources.join(', ') }}</span>
-              </div>
-            </div>
-
             <div v-for="review in reviews" :key="review.id" class="review">
               <div class="review-header">
-                <h4>{{ review.source }}</h4>
+                <h4>By {{ getAuthorName(review) }}</h4>
                 <div v-if="review.rating" class="review-rating">
                   {{ review.rating }}
                 </div>  
-              </div>
-              
-              <div class="review-author">
-                By {{ getAuthorName(review) }} 
-                <span v-if="typeof review.author === 'object'" style="color:blue;">(object)</span>
-              </div>
+              </div>              
               
               <div v-if="review.review_date" class="review-date">
                 {{ formatDate(review.review_date) }}
@@ -552,21 +539,21 @@ export default {
 .apple-music-link {
   display: inline-flex;
   align-items: center;
-  color: var(--text-color);
+  color: white;
   text-decoration: none;
   padding: 0.5rem 1rem;
-  background-color: #000;
+  background-color: var(--accent-color);
   border-radius: 4px;
   margin-top: 0.5rem;
 }
 
 .apple-music-link i {
-  color: var(--text-color);
+  color: white;
   margin-right: 0.5rem;
 }
 
 .apple-music-link:hover {
-  background-color: #333;
+  background-color: #990000; /* Darker red on hover */
 }
 
 .tracklist {
@@ -644,7 +631,7 @@ export default {
 
 .review-header h4 {
   margin: 0;
-  color: var(--accent-color);
+  color: var(--text-color);
 }
 
 .review-rating {
@@ -652,7 +639,7 @@ export default {
   font-weight: bold;
   padding: 0.3rem 0.6rem;
   background-color: var(--accent-color);
-  color: var(--bg-color);
+  color: white;
   border-radius: 4px;
 }
 
@@ -664,7 +651,7 @@ export default {
 }
 
 .review-author {
-  color: var(--accent-color);
+  color: var(--text-color);
   font-weight: 500;
 }
 
@@ -675,7 +662,7 @@ export default {
 
 .review-link {
   display: inline-block;
-  color: var(--accent-color);
+  color: var(--text-color);
   text-decoration: none;
   font-weight: bold;
 }
@@ -822,7 +809,7 @@ export default {
 .fallback-embed .apple-music-link {
   display: inline-flex;
   align-items: center;
-  background-color: #fa586a;
+  background-color: var(--accent-color);
   color: white;
   padding: 0.7rem 1.2rem;
   border-radius: 4px;
@@ -837,7 +824,7 @@ export default {
 }
 
 .fallback-embed .apple-music-link:hover {
-  background-color: #e83a4d;
+  background-color: #990000; /* Darker red on hover, matching main button */
 }
 
 .apple-music-actions {
@@ -876,5 +863,30 @@ export default {
 
 .apple-music-button.add-button:hover {
   background-color: #1d4b72;
+}
+
+.album-cover-container {
+  position: relative;
+  display: inline-block;
+}
+
+.album-rating {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background-color: rgba(0, 0, 0, 0.8);
+  color: white;
+  font-size: 1.5rem;
+  font-weight: bold;
+  padding: 6px 12px;
+  border-radius: 4px;
+  z-index: 2;
+}
+
+.album-cover {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 </style> 
