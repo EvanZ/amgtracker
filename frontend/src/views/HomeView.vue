@@ -107,6 +107,15 @@
               </div> -->
             </div>
           </router-link>
+          <div class="card-actions">
+            <button 
+              class="delete-button" 
+              title="Delete album"
+              @click.stop="confirmDelete(album)"
+            >
+              <i class="fas fa-trash"></i>
+            </button>
+          </div>
         </div>
       </div>
       
@@ -155,11 +164,24 @@
         <li>Filter albums by genre and release year</li>
       </ul>
     </div>
+    
+    <!-- Confirmation Dialog -->
+    <div v-if="showDeleteConfirm" class="delete-confirmation-modal">
+      <div class="modal-content">
+        <h3>Delete Album</h3>
+        <p>Are you sure you want to delete <strong>{{ albumToDelete?.band_name }} - {{ albumToDelete?.album_name }}</strong>?</p>
+        <p class="warning">This action cannot be undone.</p>
+        <div class="modal-actions">
+          <button @click="cancelDelete" class="btn btn-secondary">Cancel</button>
+          <button @click="confirmDeleteAction" class="btn btn-danger">Delete</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
 import { scraperApi } from '../services/api'
@@ -443,6 +465,36 @@ export default {
       console.log('Apple Music filter changed:', newValue);
     });
     
+    // Delete album functionality
+    const showDeleteConfirm = ref(false)
+    const albumToDelete = ref(null)
+    
+    const confirmDelete = (album) => {
+      albumToDelete.value = album
+      showDeleteConfirm.value = true
+    }
+    
+    const cancelDelete = () => {
+      showDeleteConfirm.value = false
+      albumToDelete.value = null
+    }
+    
+    const confirmDeleteAction = async () => {
+      if (!albumToDelete.value) return
+      
+      try {
+        await albumsStore.deleteAlbum(albumToDelete.value.id)
+        // Show success message
+        alert(`Album "${albumToDelete.value.band_name} - ${albumToDelete.value.album_name}" has been deleted.`)
+      } catch (error) {
+        // Show error message
+        alert(`Failed to delete album: ${error.message || 'Unknown error'}`)
+      } finally {
+        showDeleteConfirm.value = false
+        albumToDelete.value = null
+      }
+    }
+    
     // Return values and methods for the template
     return {
       albums,
@@ -467,7 +519,12 @@ export default {
       applyFilters,
       clearFilters,
       loadMoreAlbums,
-      nextPage
+      nextPage,
+      showDeleteConfirm,
+      albumToDelete,
+      confirmDelete,
+      cancelDelete,
+      confirmDeleteAction
     }
   }
 }
@@ -689,6 +746,7 @@ export default {
   overflow: hidden;
   transition: transform 0.3s ease;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+  position: relative;
 }
 
 .card:hover {
@@ -1109,5 +1167,84 @@ export default {
   0% { transform: scale(1) rotate(0deg); opacity: 0.8; }
   50% { transform: scale(1.1) rotate(10deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); opacity: 0.8; }
+}
+
+/* Delete Button Styles */
+.card-actions {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 10;
+}
+
+.delete-button {
+  background-color: rgba(0, 0, 0, 0.6);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
+  opacity: 0.7;
+}
+
+.delete-button:hover {
+  background-color: rgba(220, 53, 69, 0.8);
+  transform: scale(1.1);
+  opacity: 1;
+}
+
+/* Confirmation Modal Styles */
+.delete-confirmation-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal-content {
+  background-color: var(--secondary-color);
+  border-radius: 8px;
+  padding: 2rem;
+  width: 90%;
+  max-width: 500px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+.modal-content h3 {
+  margin-top: 0;
+  color: var(--accent-color);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.btn-danger {
+  background-color: #dc3545;
+  color: white;
+}
+
+.btn-danger:hover {
+  background-color: #c82333;
+}
+
+.warning {
+  color: #dc3545;
+  font-weight: bold;
+  margin-top: 0.5rem;
 }
 </style> 

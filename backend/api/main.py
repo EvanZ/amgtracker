@@ -186,6 +186,38 @@ async def add_song(album_id: int, song: SongCreate):
         logger.error(f"Error adding song: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.delete("/albums/{album_id}", tags=["Albums"])
+async def delete_album(album_id: int = Path(..., description="Album ID")):
+    """Delete an album by ID."""
+    try:
+        # Check if album exists
+        album = db.session.query(DBAlbum).filter(DBAlbum.id == album_id).first()
+        if not album:
+            raise HTTPException(status_code=404, detail="Album not found")
+            
+        # Delete the album
+        success = db.delete_album(album_id)
+        if success:
+            return {"status": "success", "message": f"Album with ID {album_id} has been deleted"}
+        else:
+            raise HTTPException(status_code=500, detail="Failed to delete album")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting album {album_id}: {str(e)}")
+        logger.error(f"Error details: {traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/genres", tags=["Filters"])
+async def get_genres():
+    """Get a list of all genres in the database."""
+    try:
+        genres = db.get_genres()
+        return {"genres": genres}
+    except Exception as e:
+        logger.error(f"Error fetching genres: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/scrape", tags=["Scraper"])
 async def start_scraping(background_tasks: BackgroundTasks, request: ScrapeRequest = None):
     """Start scraping metal album data in the background."""

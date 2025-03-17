@@ -202,6 +202,30 @@ export const albumsApi = {
       console.error(`Error fetching album ${albumId}:`, error)
       throw error
     }
+  },
+  
+  // Delete an album
+  deleteAlbum: async (albumId) => {
+    try {
+      console.log(`API Request: DELETE /albums/${albumId}`)
+      const response = await api.delete(`/albums/${albumId}`)
+      console.log('Delete album response:', response.data)
+      return response.data
+    } catch (error) {
+      console.error(`Error deleting album ${albumId}:`, error)
+      
+      // Log detailed error information
+      if (error.response) {
+        console.error('Error response:', error.response.data)
+        console.error('Error status:', error.response.status)
+      } else if (error.request) {
+        console.error('Error request:', error.request)
+      } else {
+        console.error('Error message:', error.message)
+      }
+      
+      throw error
+    }
   }
 }
 

@@ -167,6 +167,27 @@ export const useAlbumsStore = defineStore('albums', {
       }
     },
     
+    async deleteAlbum(albumId) {
+      this.loading = true
+      this.error = null
+      
+      try {
+        console.log(`Deleting album with ID ${albumId}`)
+        const response = await albumsApi.deleteAlbum(albumId)
+        
+        // Remove the album from the local state if successful
+        this.albums = this.albums.filter(album => album.id !== albumId)
+        
+        return response
+      } catch (error) {
+        this.error = error.message || `Failed to delete album ${albumId}`
+        console.error('Error in deleteAlbum:', error)
+        throw error
+      } finally {
+        this.loading = false
+      }
+    },
+    
     setPage(page) {
       this.pagination.page = page
       this.fetchAlbums()
