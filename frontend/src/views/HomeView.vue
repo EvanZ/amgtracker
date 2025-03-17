@@ -77,9 +77,16 @@
             <div class="card-image">
               <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="`${album.band_name} - ${album.album_name}`">
               <div v-if="album.avg_rating" class="album-rating">{{ formatRating(album.avg_rating) }}</div>
-              <div v-if="album.apple_music_url" class="apple-music-badge">
+              <a 
+                v-if="album.apple_music_url" 
+                :href="album.apple_music_url" 
+                target="_blank" 
+                rel="noopener noreferrer" 
+                class="apple-music-badge"
+                @click.stop
+              >
                 <i class="fab fa-apple"></i>
-              </div>
+              </a>
             </div>
             <div class="card-content">
               <h3 class="card-title">{{ album.band_name }}</h3>
@@ -917,6 +924,7 @@ export default {
   overflow: hidden;
   border: none !important;
   box-shadow: 0 0 15px 2px rgba(116, 215, 255, 0.6) !important;
+  animation: iceShimmer 3s ease-in-out infinite, iceShiver 0.5s linear infinite;
 }
 
 .card-cold::before {
@@ -931,6 +939,8 @@ export default {
     rgba(164, 226, 255, 0.7), 
     rgba(116, 215, 255, 0.2)
   );
+  background-size: 200% 100%;
+  animation: fireGradientMove 4s ease infinite;
   z-index: 1;
 }
 
@@ -946,6 +956,8 @@ export default {
     rgba(164, 226, 255, 0.7), 
     rgba(116, 215, 255, 0.2)
   );
+  background-size: 200% 100%;
+  animation: fireGradientMove 4s ease infinite reverse;
   z-index: 1;
 }
 
@@ -963,37 +975,28 @@ export default {
   position: relative;
   overflow: hidden;
   border: none !important;
-  box-shadow: 0 0 15px 2px rgba(255, 143, 63, 0.6) !important;
+  box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7);
+  animation: fireFlicker 3s infinite alternate;
 }
 
-.card-hot::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, 
-    rgba(255, 143, 63, 0.2), 
-    rgba(255, 106, 0, 0.7), 
-    rgba(255, 143, 63, 0.2)
-  );
-  z-index: 1;
-}
-
+.card-hot::before,
 .card-hot::after {
   content: "";
   position: absolute;
-  bottom: 0;
   left: 0;
   right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, 
-    rgba(255, 143, 63, 0.2), 
-    rgba(255, 106, 0, 0.7), 
-    rgba(255, 143, 63, 0.2)
-  );
-  z-index: 1;
+  height: 6px;
+  background: linear-gradient(90deg, rgba(255, 140, 0, 0.7), rgba(255, 69, 0, 0.9), rgba(255, 140, 0, 0.7));
+  background-size: 200% 100%;
+  animation: fireGradientMove 4s ease infinite;
+}
+
+.card-hot::before {
+  top: 0;
+}
+
+.card-hot::after {
+  bottom: 0;
 }
 
 .card-hot .card-content {
@@ -1018,6 +1021,8 @@ export default {
   right: -1em;
   top: 0.5em;
   font-size: 14px;
+  animation: fireEmoji 1s ease-in-out infinite;
+  transform-origin: center;
 }
 
 .card-cold .rating {
@@ -1028,11 +1033,13 @@ export default {
 }
 
 .card-cold .rating::after {
-  content: "💩";
+  content: "❄️";
   position: absolute;
   right: -1em;
   top: 0.5em;
   font-size: 14px;
+  animation: iceEmoji 1.5s ease-in-out infinite;
+  transform-origin: center;
 }
 
 .apple-music-badge {
@@ -1059,5 +1066,48 @@ export default {
 
 .apple-music-badge i {
   margin: 0;
+}
+
+/* Add these animation keyframes at the top of the style section */
+@keyframes fireFlicker {
+  0% { box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7); }
+  25% { box-shadow: 0 0 12px 3px rgba(255, 165, 0, 0.8); }
+  50% { box-shadow: 0 0 8px 1px rgba(255, 165, 0, 0.6); }
+  75% { box-shadow: 0 0 11px 3px rgba(255, 165, 0, 0.75); }
+  100% { box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7); }
+}
+
+@keyframes fireGradientMove {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes iceShimmer {
+  0% { opacity: 0.7; }
+  50% { opacity: 0.9; }
+  100% { opacity: 0.7; }
+}
+
+@keyframes iceShiver {
+  0% { transform: translateX(0) translateY(0); }
+  25% { transform: translateX(1px) translateY(-1px); }
+  50% { transform: translateX(0) translateY(0); }
+  75% { transform: translateX(-1px) translateY(1px); }
+  100% { transform: translateX(0) translateY(0); }
+}
+
+@keyframes fireEmoji {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.1) rotate(5deg); }
+  50% { transform: scale(1) rotate(0deg); }
+  75% { transform: scale(1.1) rotate(-5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes iceEmoji {
+  0% { transform: scale(1) rotate(0deg); opacity: 0.8; }
+  50% { transform: scale(1.1) rotate(10deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 0.8; }
 }
 </style> 

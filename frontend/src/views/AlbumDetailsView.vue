@@ -61,18 +61,6 @@
           <h1 class="album-title">{{ album.album_name }}</h1>
           <h2 class="band-name">{{ album.band_name }}</h2>
           
-          <div v-if="songs && songs.length > 0" class="tracklist">
-            <h3>Tracklist</h3>
-            <ol>
-              <li v-for="song in songs" :key="song.id">
-                <div class="song-info">
-                  <span class="track-number">{{ song.track_number || '--' }}. </span>
-                  <span class="song-title">{{ song.title }}</span>
-                </div>
-                <span v-if="song.duration" class="song-duration">{{ formatDuration(song.duration) }}</span>
-              </li>
-            </ol>
-          </div>
           
           <!-- Apple Music Embed Section -->
           <div v-if="album.apple_music_id" class="apple-music-embed">
@@ -112,6 +100,19 @@
               </a>
             </div>
           </div>
+          <div v-if="songs && songs.length > 0" class="tracklist">
+            <h3>Tracklist</h3>
+            <ol>
+              <li v-for="song in songs" :key="song.id">
+                <div class="song-info">
+                  <span class="track-number">{{ song.track_number || '--' }}. </span>
+                  <span class="song-title">{{ song.title }}</span>
+                </div>
+                <span v-if="song.duration" class="song-duration">{{ formatDuration(song.duration) }}</span>
+              </li>
+            </ol>
+          </div>
+
         </div>
       </div>
     </div>
