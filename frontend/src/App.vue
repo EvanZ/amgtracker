@@ -6,7 +6,7 @@
       </div>
       <nav>
         <router-link to="/">Home</router-link>
-        <router-link to="/apple-music">Apple Music</router-link>
+        <router-link to="/playlists">Playlists</router-link>
       </nav>
     </header>
     

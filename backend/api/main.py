@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import subprocess
 import logging
 from pydantic import BaseModel
+import requests
 
 # Add parent directory to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
@@ -16,6 +17,10 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')
 # Import modules from our project
 from src.db.database import db, Album as DBAlbum, Review as DBReview, Song as DBSong
 from src.db.models import Album, AlbumDetails, PaginatedAlbums, ReviewCreate, SongCreate
+from .apple_music import AppleMusicClient
+
+# Create the Apple Music client
+apple_music_client = AppleMusicClient()
 
 # Configure logging
 logging.basicConfig(
@@ -237,6 +242,117 @@ async def get_review_sources():
     except Exception as e:
         logger.error(f"Error fetching review sources: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/apple-music/test", tags=["Apple Music"])
+async def test_apple_music_api():
+    """Test the Apple Music API connection and get user information."""
+    try:
+        if not apple_music_client.is_configured():
+            return {
+                "status": "error",
+                "message": "Apple Music API is not properly configured. Check your credentials in .env file."
+            }
+        
+        # Get user information
+        user_info = {"storefronts": None, "playlists": []}
+        detailed_error = None
+        
+        if apple_music_client.user_token:
+            try:
+                # First try to get user's storefront info (this is a simpler request)
+                headers = {
+                    'Authorization': f'Bearer {apple_music_client.developer_token}',
+                    'Music-User-Token': apple_music_client.user_token
+                }
+                
+                # Get user's storefront
+                storefront_response = requests.get(
+                    'https://api.music.apple.com/v1/me/storefront',
+                    headers=headers
+                )
+                
+                if storefront_response.status_code == 200:
+                    user_info["storefronts"] = storefront_response.json()
+                else:
+                    detailed_error = f"Storefront request failed: {storefront_response.status_code} - {storefront_response.text}"
+                    logger.error(detailed_error)
+                
+                # Try to get user's playlists
+                playlist_response = requests.get(
+                    'https://api.music.apple.com/v1/me/library/playlists',
+                    headers=headers
+                )
+                
+                if playlist_response.status_code == 200:
+                    playlist_data = playlist_response.json()
+                    if 'data' in playlist_data:
+                        for playlist in playlist_data['data']:
+                            user_info["playlists"].append({
+                                'id': playlist['id'],
+                                'name': playlist['attributes'].get('name', 'Unnamed Playlist'),
+                                'tracks': playlist['attributes'].get('trackCount', 0),
+                                'last_modified': playlist['attributes'].get('lastModifiedDate'),
+                                'raw_data': playlist  # Include the raw data for inspection
+                            })
+                else:
+                    playlist_error = f"Playlist request failed: {playlist_response.status_code} - {playlist_response.text}"
+                    logger.error(playlist_error)
+                    if not detailed_error:
+                        detailed_error = playlist_error
+                
+            except Exception as e:
+                detailed_error = f"Error fetching user data: {str(e)}"
+                logger.error(detailed_error)
+        
+        return {
+            "status": "success",
+            "connection": "ok",
+            "message": "Apple Music API is properly configured and working.",
+            "dev_token_valid": apple_music_client.developer_token is not None,
+            "user_token_valid": apple_music_client.user_token is not None,
+            "playlists": user_info["playlists"],
+            "user_info": user_info,
+            "detailed_error": detailed_error
+        }
+    except Exception as e:
+        logger.error(f"Error testing Apple Music API: {e}")
+        return {"status": "error", "message": str(e)}
+
+@app.get("/apple-music/status", tags=["Apple Music"])
+async def apple_music_status():
+    """Get Apple Music integration status."""
+    try:
+        configured = apple_music_client.is_configured()
+        message = "Apple Music API is properly configured." if configured else "Apple Music API is not properly configured. Check your credentials in .env file."
+        
+        return {
+            "configured": configured,
+            "message": message,
+            "dev_token_valid": apple_music_client.developer_token is not None,
+            "user_token_valid": apple_music_client.user_token is not None
+        }
+    except Exception as e:
+        logger.error(f"Error checking Apple Music status: {e}")
+        return {
+            "configured": False,
+            "message": f"Error checking Apple Music status: {str(e)}"
+        }
+
+@app.get("/apple-music/playlists", tags=["Apple Music"])
+async def apple_music_playlists():
+    """Get Apple Music playlists."""
+    try:
+        if not apple_music_client.is_configured():
+            return []
+        
+        # Return existing playlists from the database
+        # This is a placeholder - ideally you'd query your database for playlists
+        # For now, we'll return an empty list since it's not fully implemented
+        return []
+        
+    except Exception as e:
+        logger.error(f"Error fetching Apple Music playlists: {e}")
+        return []
 
 if __name__ == "__main__":
     import uvicorn

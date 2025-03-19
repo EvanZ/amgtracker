@@ -20,9 +20,9 @@ const routes = [
     component: () => import('../views/AlbumDetailsView.vue')
   },
   {
-    path: '/apple-music',
-    name: 'apple-music',
-    component: () => import('../views/AppleMusicView.vue')
+    path: '/playlists',
+    name: 'playlists',
+    component: () => import('../views/PlaylistsView.vue')
   }
 ]
 

@@ -2,7 +2,7 @@ import axios from 'axios'
 
 // Create an axios instance with default config
 const api = axios.create({
-  baseURL: '',  // Use the Vite proxy configuration instead of hardcoded URL
+  baseURL: 'http://localhost:8000',  // Update to port 8000 to match the running backend
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
@@ -248,7 +248,20 @@ export const appleMusicApi = {
       const response = await api.get('/apple-music/playlists')
       return response.data
     } catch (error) {
-      console.error('Error fetching Apple Music playlists:', error)
+      console.error('Error fetching playlists:', error)
+      throw error
+    }
+  },
+  
+  // Test API connection and get user playlists
+  testApi: async () => {
+    try {
+      console.log('Testing Apple Music API connection...')
+      const response = await api.get('/apple-music/test')
+      console.log('Apple Music API test response:', response.data)
+      return response.data
+    } catch (error) {
+      console.error('Error testing Apple Music API:', error)
       throw error
     }
   }

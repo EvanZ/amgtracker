@@ -24,6 +24,11 @@ export default defineConfig({
       '/apple-music': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+      },
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, '')
       }
     }
   }
