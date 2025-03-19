@@ -1,9 +1,12 @@
 import axios from 'axios'
 
-// Create an axios instance with default config
-const api = axios.create({
-  baseURL: 'http://localhost:8000',  // Update to port 8000 to match the running backend
-  timeout: 10000,
+// Get API base URL from environment variable or use default
+const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+// Create axios instance with base URL and default config
+export const api = axios.create({
+  baseURL,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json'

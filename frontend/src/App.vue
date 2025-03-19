@@ -7,6 +7,7 @@
       <nav>
         <router-link to="/">Home</router-link>
         <router-link to="/playlists">Playlists</router-link>
+        <router-link to="/websocket-test">WebSocket Test</router-link>
       </nav>
     </header>
     
@@ -17,15 +18,102 @@
     <footer>
       <p>© {{ currentYear }} AngryMetalGuy Tracker | A tracker for the best new metal releases</p>
     </footer>
+
+    <!-- Notifications -->
+    <NotificationContainer />
   </div>
 </template>
 
 <script>
+import NotificationContainer from './components/NotificationContainer.vue'
+import { websocketService } from './services/websocket'
+import { notificationService } from './services/notification'
+import { onMounted, onUnmounted, computed } from 'vue'
+
 export default {
   name: 'App',
-  computed: {
-    currentYear() {
-      return new Date().getFullYear();
+  components: {
+    NotificationContainer
+  },
+  setup() {
+    // Compute current year for footer
+    const currentYear = computed(() => new Date().getFullYear())
+    
+    // WebSocket notification listener
+    let notificationUnsubscribe = null
+
+    onMounted(() => {
+      console.log('App mounted - clearing notifications and setting up WebSocket')
+      
+      // Clear any existing notifications immediately
+      notificationService.clearAll()
+      
+      // Initialize WebSocket connection
+      websocketService.connect()
+      
+      // Start ping interval to keep connection alive
+      websocketService.startPingInterval()
+      
+      // Listen for notification messages
+      notificationUnsubscribe = websocketService.addListener('notification', (message) => {
+        console.log('WebSocket notification received:', message)
+        
+        // Skip if message is invalid
+        if (!message) {
+          console.warn('Received null notification message - ignoring')
+          return
+        }
+        
+        if (typeof message !== 'object') {
+          console.warn('Received non-object notification message - ignoring')
+          return
+        }
+        
+        if (!message.message) {
+          console.warn('Received notification without message - ignoring')
+          return
+        }
+        
+        if (typeof message.message !== 'string') {
+          console.warn('Received notification with non-string message - ignoring')
+          return
+        }
+        
+        if (message.message.trim() === '') {
+          console.warn('Received notification with empty message - ignoring')
+          return
+        }
+        
+        // Add notification
+        notificationService.add({
+          type: message.level || 'info',
+          message: message.message,
+          title: message.title || undefined,
+          duration: message.duration || 5000
+        })
+      })
+    })
+    
+    onUnmounted(() => {
+      console.log('App unmounting - cleaning up WebSocket and notifications')
+      
+      // Clean up listeners and connections
+      if (notificationUnsubscribe) {
+        notificationUnsubscribe()
+      }
+      
+      // Stop ping interval
+      websocketService.stopPingInterval()
+      
+      // Disconnect WebSocket
+      websocketService.disconnect()
+      
+      // Clear any lingering notifications
+      notificationService.clearAll()
+    })
+
+    return {
+      currentYear
     }
   }
 }
@@ -85,7 +173,6 @@ nav {
 }
 
 nav a {
-  margin: 0 1rem;
   color: var(--text-color);
   text-decoration: none;
   font-weight: bold;
@@ -96,16 +183,6 @@ nav a:hover,
 nav a.router-link-active {
   color: #ffffff;
   text-decoration: underline;
-}
-
-nav a.router-link-active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 2px;
-  background-color: var(--accent-color);
 }
 
 main {

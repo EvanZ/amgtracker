@@ -3,13 +3,16 @@ import sys
 import datetime
 import math
 import traceback
-from typing import List, Optional
-from fastapi import FastAPI, Query, Path, HTTPException, BackgroundTasks
+from typing import List, Optional, Dict, Any
+from fastapi import FastAPI, Query, Path, HTTPException, BackgroundTasks, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 import subprocess
 import logging
 from pydantic import BaseModel
 import requests
+import time
+import json
+import asyncio
 
 # Add parent directory to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
@@ -89,6 +92,34 @@ def run_scrapers(cutoff_date=None):
     except Exception as e:
         logger.error(f"Error running scrapers: {e}")
         logger.error(f"Error details: {traceback.format_exc()}")
+
+# WebSocket connection manager
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+        logger.info(f"WebSocket client connected. Total connections: {len(self.active_connections)}")
+
+    def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+        logger.info(f"WebSocket client disconnected. Remaining connections: {len(self.active_connections)}")
+
+    async def send_personal_message(self, message: str, websocket: WebSocket):
+        await websocket.send_text(message)
+
+    async def broadcast(self, message: str):
+        logger.info(f"Broadcasting message to {len(self.active_connections)} clients: {message}")
+        for connection in self.active_connections:
+            try:
+                await connection.send_text(message)
+            except Exception as e:
+                logger.error(f"Error sending message to client: {e}")
+
+# Create connection manager instance
+manager = ConnectionManager()
 
 @app.get("/", tags=["Status"])
 async def root():
@@ -353,6 +384,80 @@ async def apple_music_playlists():
     except Exception as e:
         logger.error(f"Error fetching Apple Music playlists: {e}")
         return []
+
+# WebSocket endpoints
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            # Keep the connection alive and wait for client messages
+            data = await websocket.receive_text()
+            # Echo back the received message (optional)
+            await manager.send_personal_message(f"You sent: {data}", websocket)
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}")
+        manager.disconnect(websocket)
+
+# Async background task for delayed notification
+async def send_delayed_notification(delay: int, message: str, level: str = "info"):
+    logger.info(f"Starting delayed notification task. Waiting for {delay} seconds...")
+    
+    # Validate inputs to prevent empty notifications
+    if not message or not message.strip():
+        logger.warning("Attempted to send empty notification - cancelling task")
+        return
+        
+    await asyncio.sleep(delay)
+    
+    # Create properly formatted notification payload
+    payload = json.dumps({
+        "type": "notification",
+        "message": message.strip(),
+        "level": level,
+        "timestamp": time.time(),
+        "title": f"Test Notification ({level.capitalize()})"
+    })
+    
+    await manager.broadcast(payload)
+    logger.info(f"Notification sent after {delay} seconds delay: {message[:30]}...")
+
+# Test endpoint to trigger delayed notification
+@app.post("/notifications/test", tags=["WebSocket"])
+async def test_notification(
+    background_tasks: BackgroundTasks, 
+    delay: int = 5, 
+    message: str = "Test notification", 
+    level: str = "info"
+):
+    """Trigger a test notification after a specified delay."""
+    # Input validation
+    if delay < 1:
+        delay = 1
+    elif delay > 60:
+        delay = 60
+        
+    if not message or not message.strip():
+        message = "This is a test notification"
+    
+    # Validate notification level
+    valid_levels = ["info", "success", "warning", "error"]
+    if level not in valid_levels:
+        level = "info"
+    
+    logger.info(f"Scheduling notification with {delay}s delay: '{message}' (level: {level})")
+    
+    # Schedule the notification in the background
+    background_tasks.add_task(send_delayed_notification, delay, message, level)
+    
+    return {
+        "status": "scheduled",
+        "delay": delay,
+        "message": message,
+        "level": level
+    }
 
 if __name__ == "__main__":
     import uvicorn
