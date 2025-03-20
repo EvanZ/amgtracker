@@ -15,6 +15,19 @@
             class="date-input"
           >
         </div>
+        <div class="apple-music-toggle">
+          <label class="toggle-label">
+            <span class="toggle-text">Use Apple Music</span>
+            <div class="toggle-wrapper">
+              <input type="checkbox" class="toggle-input" v-model="enableAppleMusic">
+              <div class="toggle-container">
+                <span class="toggle-switch">
+                  <i class="fab fa-apple apple-icon"></i>
+                </span>
+              </div>
+            </div>
+          </label>
+        </div>
         <button @click="startScraping" class="btn btn-primary" :disabled="isLoading">
           <i class="fas fa-sync-alt" :class="{ 'fa-spin': isLoading }"></i>
           {{ isLoading ? 'Scraping...' : 'Scrape New Reviews' }}
@@ -196,6 +209,7 @@ export default {
     
     const isLoading = ref(false)
     const cutoffDate = ref(getDefaultDate())
+    const enableAppleMusic = ref(true)
     const infiniteScrollTrigger = ref(null)
     const observer = ref(null)
     const debug = ref(true)
@@ -302,7 +316,7 @@ export default {
     const startScraping = async () => {
       isLoading.value = true
       try {
-        console.log("Starting scrape operation with cutoff date:", cutoffDate.value)
+        console.log("Starting scrape operation with cutoff date:", cutoffDate.value, "Apple Music:", enableAppleMusic.value)
         
         const response = await fetch('/scrape', {
           method: 'POST',
@@ -310,7 +324,10 @@ export default {
             'Content-Type': 'application/json',
             'Accept': 'application/json'
           },
-          body: JSON.stringify({ cutoff_date: cutoffDate.value })
+          body: JSON.stringify({ 
+            cutoff_date: cutoffDate.value,
+            apple_music: enableAppleMusic.value 
+          })
         })
         
         console.log("Direct fetch response status:", response.status)
@@ -318,7 +335,7 @@ export default {
         console.log("Direct fetch response data:", data)
         
         // Show an alert to the user
-        alert(`Scraping started! Cutoff date: ${cutoffDate.value}`)
+        alert(`Scraping started! Cutoff date: ${cutoffDate.value}, Apple Music: ${enableAppleMusic.value ? 'enabled' : 'disabled'}`)
         
         // Fetch albums after a delay (to give the scraper time to work)
         setTimeout(() => {
@@ -524,7 +541,8 @@ export default {
       albumToDelete,
       confirmDelete,
       cancelDelete,
-      confirmDeleteAction
+      confirmDeleteAction,
+      enableAppleMusic
     }
   }
 }

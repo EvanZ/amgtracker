@@ -51,12 +51,13 @@ app.add_middleware(
 # Add the Scrape request model
 class ScrapeRequest(BaseModel):
     cutoff_date: str = None
+    apple_music: bool = True
 
 # Background task to run scrapers
-def run_scrapers(cutoff_date=None):
+def run_scrapers(cutoff_date=None, apple_music=True):
     """Run the scrapers in a background task."""
     try:
-        logger.info(f"Starting scrapers as background task with cutoff date: {cutoff_date}")
+        logger.info(f"Starting scrapers as background task with cutoff date: {cutoff_date}, Apple Music: {apple_music}")
         
         # Build the command with proper Python module path
         cmd = [
@@ -69,6 +70,10 @@ def run_scrapers(cutoff_date=None):
         # Add cutoff date parameter if provided
         if cutoff_date:
             cmd.extend(["--cutoff-date", cutoff_date])
+            
+        # Add apple music parameter
+        if apple_music:
+            cmd.append("--apple-music")
             
         logger.info(f"Executing command: {' '.join(cmd)}")
         
@@ -261,7 +266,7 @@ async def start_scraping(background_tasks: BackgroundTasks, request: ScrapeReque
     if request and request.cutoff_date:
         cutoff_date = request.cutoff_date
         
-    background_tasks.add_task(run_scrapers, cutoff_date)
+    background_tasks.add_task(run_scrapers, cutoff_date, request.apple_music)
     return {"status": "Scraping started in the background", "cutoff_date": cutoff_date}
 
 @app.get("/review-sources", tags=["Filters"])

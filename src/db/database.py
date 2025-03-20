@@ -265,6 +265,30 @@ class Database:
         inspector = inspect(engine)
         return inspector.get_table_names()
 
+    def get_album_by_band_and_name(self, band_name, album_name):
+        """Get an album by band name and album name."""
+        try:
+            album = self.session.query(Album).filter(
+                Album.band_name == band_name,
+                Album.album_name == album_name
+            ).first()
+            return album.to_dict() if album else None
+        except Exception as e:
+            logger.error(f"Error getting album by band and name: {e}")
+            return None
+    
+    def get_song_by_album_and_track(self, album_id, track_number):
+        """Get a song by album ID and track number."""
+        try:
+            song = self.session.query(Song).filter(
+                Song.album_id == album_id,
+                Song.track_number == track_number
+            ).first()
+            return song.to_dict() if song else None
+        except Exception as e:
+            logger.error(f"Error getting song by album and track: {e}")
+            return None
+
     def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None):
         """Get a list of albums with optional filtering."""
         try:

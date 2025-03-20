@@ -2,9 +2,11 @@ import sys
 import os
 import datetime
 import logging
-import psycopg2
-import psycopg2.extras
 import traceback
+import json
+import asyncio
+from urllib.parse import urljoin, urlparse
+from datetime import datetime
 
 # Configure logging
 logging.basicConfig(
@@ -18,219 +20,364 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 
 try:
     from src.db.database import db
+    from backend.api.apple_music import AppleMusicClient
 except ImportError as e:
-    logger.error(f"Failed to import database: {e}")
+    logger.error(f"Failed to import database or Apple Music client: {e}")
     sys.exit(1)
 
 class MetalAlbumPipeline:
+    """
+    Pipeline for processing metal album items.
+    
+    This pipeline handles:
+    1. Checking if albums and reviews already exist
+    2. Enriching new albums with Apple Music data
+    3. Adding new albums, reviews, and songs to the database
+    4. Updating existing albums with new information
+    5. Saving album artwork
+    """
+    
+    def __init__(self):
+        """Initialize the pipeline with an Apple Music client if enabled."""
+        self.enable_apple_music = os.environ.get('ENABLE_APPLE_MUSIC', 'true').lower() == 'true'
+        self.apple_music_client = None
+        
+        # Initialize Apple Music client if enabled
+        if self.enable_apple_music:
+            try:
+                self.apple_music_client = AppleMusicClient()
+                test_result = self.apple_music_client.test_connection()
+                
+                # Unpack the result correctly - test_connection returns a tuple of (success, message)
+                success, message = test_result
+                if success:
+                    logger.info("Apple Music API connection successful")
+                else:
+                    logger.warning(f"Apple Music API connection test failed: {message}, continuing without Apple Music integration")
+                    self.enable_apple_music = False
+            except Exception as e:
+                logger.error(f"Error initializing Apple Music client: {e}")
+                self.enable_apple_music = False
+    
     def process_item(self, item, spider):
         """Process a scraped album item and save it to the database."""
         try:
-            # Prepare album data
-            album_data = {
-                'band_name': item['band_name'],
-                'album_name': item['album_name'],
-                'genre': item.get('genre'),
-                'album_art_url': item.get('album_art_url')
-            }
-
-            try:
-                # First check if the album already exists
-                existing_album = self.get_existing_album(item['band_name'], item['album_name'])
+            # Check for review duplicates first
+            if self._is_duplicate_review(item):
+                logger.info("Skipping duplicate review")
+                return item
+            
+            # Check if the album already exists
+            band_name = item['album']['band_name']
+            album_name = item['album']['album_name'] 
+            existing_album = db.get_album_by_band_and_name(band_name, album_name)
+            
+            # If album exists, just add the review
+            if existing_album:
+                album_id = existing_album['id']
+                logger.info(f"Using existing album: {band_name} - {album_name} (ID: {album_id})")
+                self._process_review(item, album_id)
+                return item
                 
-                if existing_album:
-                    # Use the existing album
-                    album_id = existing_album['id']
-                    logger.info(f"Using existing album: {item['band_name']} - {item['album_name']} (ID: {album_id})")
-                    
-                    # Update the album data if needed (e.g., genre, album art)
-                    self.update_album_if_needed(album_id, album_data, existing_album)
-                else:
-                    # Insert new album
-                    album = db.add_album(album_data)
-                    album_id = album['id']
-                    logger.info(f"Added new album: {item['band_name']} - {item['album_name']} (ID: {album_id})")
+            # For new albums, enrich with Apple Music data if enabled
+            if self.enable_apple_music:
+                self._enrich_with_apple_music(item)
                 
-                # Check if this item contains review data
-                if item.get('source'):
-                    # Check if review already exists
-                    existing_review = self.get_existing_review(album_id, item['source'], item.get('external_review_id'))
-                    
-                    review_data = {
-                        'album_id': album_id,
-                        'source': item['source'],
-                        'author': item.get('author'),
-                        'rating': item.get('rating'),
-                        'review_text': item.get('review_text'),
-                        'review_date': item.get('publication_date'),
-                        'review_url': item.get('url'),
-                        'external_review_id': item.get('external_review_id')
-                    }
-                    
-                    # Log the review data for debugging
-                    logger.debug(f"Review data: {review_data}")
-                    
-                    if existing_review:
-                        # Update existing review
-                        self.update_review(existing_review['id'], review_data)
-                        logger.info(f"Updated existing review from {item['source']} for {item['band_name']} - {item['album_name']}")
-                    else:
-                        # Add new review
-                        try:
-                            db.add_review(review_data)
-                            logger.info(f"Added new review from {item['source']} for {item['band_name']} - {item['album_name']}")
-                        except Exception as e:
-                            logger.error(f"Error adding review: {e}")
-                            logger.error(traceback.format_exc())
-                else:
-                    logger.warning("No review data found in item")
+            # Process the album (now potentially enriched with Apple Music data)
+            album_id = self._process_album(item)
+            if not album_id:
+                logger.error("Failed to process album")
+                return item
                 
-                # If the item contains songs, add them to the database
-                if item.get('songs'):
-                    for song_data in item.get('songs', []):
-                        song_data['album_id'] = album_id
-                        try:
-                            # Check if song already exists
-                            existing_song = self.get_existing_song(album_id, song_data['track_number'])
-                            if not existing_song:
-                                db.add_song(song_data)
-                                logger.debug(f"Added song: {song_data.get('title')}")
-                        except Exception as e:
-                            logger.error(f"Error adding song: {e}")
+            # Process the review
+            self._process_review(item, album_id)
+            
+            # Process songs if any
+            if 'songs' in item and item['songs']:
+                self._process_songs(item, album_id)
                 
-            except Exception as e:
-                logger.error(f"Error processing album/review: {e}")
-                logger.error(traceback.format_exc())
-                
+            # Save album artwork if available
+            self._save_artwork(item, album_id)
+            
+            logger.info(f"Processed item for {item['album']['band_name']} - {item['album']['album_name']}")
+            
         except Exception as e:
             logger.error(f"Error processing item: {e}")
             logger.error(traceback.format_exc())
-        
+            
         return item
-
-    def get_existing_album(self, band_name, album_name):
-        """Check if an album already exists in the database."""
+    
+    def _enrich_with_apple_music(self, item):
+        """Enrich the album item with data from Apple Music."""
         try:
-            conn = psycopg2.connect("postgresql://localhost/metal_albums_db")
-            cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
-            cursor.execute("""
-                SELECT id, band_name, album_name, genre, album_art_url
-                FROM albums
-                WHERE band_name = %s AND album_name = %s
-            """, (band_name, album_name))
-            album = cursor.fetchone()
-            cursor.close()
-            conn.close()
-            return album
+            if not self.enable_apple_music or not self.apple_music_client:
+                return
+                
+            band_name = item['album']['band_name']
+            album_name = item['album']['album_name']
+            
+            apple_music_album = self.search_apple_music(band_name, album_name)
+            if apple_music_album:
+                # Update album item with Apple Music data
+                item['album'].update({
+                    'apple_music_id': apple_music_album.get('id'),
+                    'apple_music_artist_id': apple_music_album.get('artistId'),
+                    'apple_music_url': apple_music_album.get('url'),
+                    'album_art_url': apple_music_album.get('artwork_url'),
+                    'release_date': datetime.strptime(apple_music_album.get('release_date'), '%Y-%m-%d').date() if apple_music_album.get('release_date') else None,
+                    'genre': ', '.join(apple_music_album.get('genres', [])),
+                    'copyright': apple_music_album.get('copyright'),
+                    'record_label': apple_music_album.get('recordLabel'),
+                    'track_count': apple_music_album.get('trackCount'),
+                    'total_runtime': apple_music_album.get('total_runtime'),
+                    'embed_code': apple_music_album.get('embed_code'),
+                    'genres': apple_music_album.get('genres', [])
+                })
+                
+                # Add songs if available
+                if 'tracks' in apple_music_album:
+                    songs = []
+                    for track in apple_music_album['tracks']:
+                        song_item = {
+                            'album_band_name': band_name,
+                            'album_name': album_name,
+                            'track_number': track.get('track_number'),
+                            'disc_number': track.get('disc_number', 1),
+                            'title': track.get('name'),
+                            'duration': track.get('duration'),
+                            'apple_music_id': track.get('id'),
+                            'preview_url': track.get('preview_url')
+                        }
+                        songs.append(song_item)
+                    item['songs'] = songs
+                
         except Exception as e:
-            logger.error(f"Error checking for existing album: {e}")
+            logger.error(f"Error enriching with Apple Music: {e}")
+            logger.error(traceback.format_exc())
+    
+    def search_apple_music(self, band_name, album_name):
+        """
+        Search for an album on Apple Music.
+        
+        Args:
+            band_name (str): The name of the band
+            album_name (str): The name of the album
+            
+        Returns:
+            dict: Formatted album data from Apple Music, or None if not found
+        """
+        if not self.enable_apple_music or not self.apple_music_client:
             return None
-            
-    def update_album_if_needed(self, album_id, new_data, existing_data):
-        """Update album data if the new data has values that the existing data doesn't."""
+        
         try:
-            # Check if there are any differences that need to be updated
-            updates = {}
-            if new_data.get('genre') and new_data['genre'] != existing_data['genre']:
-                updates['genre'] = new_data['genre']
-                
-            if new_data.get('album_art_url') and (not existing_data['album_art_url'] or 
-                                                existing_data['album_art_url'] != new_data['album_art_url']):
-                updates['album_art_url'] = new_data['album_art_url']
-                
-            if updates:
-                conn = psycopg2.connect("postgresql://localhost/metal_albums_db")
-                cursor = conn.cursor()
-                
-                # Build the SQL update statement dynamically
-                sql = "UPDATE albums SET "
-                sql += ", ".join([f"{key} = %s" for key in updates])
-                sql += " WHERE id = %s"
-                
-                # Build the values tuple
-                values = list(updates.values())
-                values.append(album_id)
-                
-                cursor.execute(sql, tuple(values))
-                conn.commit()
-                cursor.close()
-                conn.close()
-                logger.info(f"Updated album ID {album_id} with new data: {updates}")
-        except Exception as e:
-            logger.error(f"Error updating album: {e}")
+            search_query = f"{band_name} {album_name}"
+            logger.info(f"Searching Apple Music for: {search_query}")
             
-    def get_existing_review(self, album_id, source, external_review_id=None):
+            # Search for the album on Apple Music
+            search_results = self.apple_music_client.search_album(band_name, album_name)
+            
+            if not search_results:
+                logger.warning(f"No results found for {search_query}")
+                return None
+            
+            # Get detailed album info if available
+            if 'id' in search_results:
+                detailed_album = self.apple_music_client.get_album_details(search_results['id'])
+                if detailed_album:
+                    search_results = detailed_album
+            
+            # Format data for our database
+            # Calculate total runtime from tracks if available
+            total_runtime = 0
+            if 'tracks' in search_results:
+                for track in search_results['tracks']:
+                    if 'duration' in track and track['duration']:
+                        total_runtime += track['duration']
+            
+            # Generate embed code
+            embed_code = None
+            if 'id' in search_results:
+                embed_code = f'<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" frameborder="0" height="450" style="width:100%;max-width:660px;overflow:hidden;background:transparent;" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="https://embed.music.apple.com/us/album/{search_results["id"]}?app=music&amp;showPlaylistButton=true"></iframe>'
+            
+            # Extract artist ID if available
+            artist_id = None
+            if 'relationships' in search_results and 'artists' in search_results['relationships']:
+                artists_data = search_results['relationships']['artists']['data']
+                if artists_data and len(artists_data) > 0:
+                    artist_id = artists_data[0]['id']
+            
+            formatted_data = {
+                'id': search_results.get('id'),
+                'name': search_results.get('name'),
+                'artist': search_results.get('artist'),
+                'artistId': artist_id,
+                'url': search_results.get('url'),
+                'artwork_url': search_results.get('artwork_url'),
+                'release_date': search_results.get('release_date'),
+                'genres': search_results.get('genreNames', []),
+                'copyright': search_results.get('copyright'),
+                'recordLabel': search_results.get('recordLabel'),
+                'trackCount': search_results.get('trackCount'),
+                'total_runtime': total_runtime,
+                'embed_code': embed_code,
+                'tracks': search_results.get('tracks', [])
+            }
+            
+            logger.info(f"Found Apple Music match: {formatted_data.get('artist', 'Unknown')} - {formatted_data.get('name', 'Unknown')} "
+                       f"({formatted_data.get('release_date', 'Unknown')})")
+            
+            # Log more details for debugging
+            logger.info(f"Album ID: {formatted_data.get('id')}")
+            logger.info(f"Artist ID: {formatted_data.get('artistId')}")
+            logger.info(f"Genres: {', '.join(formatted_data.get('genres', []))}")
+            logger.info(f"Total runtime: {formatted_data.get('total_runtime')} ms")
+            logger.info(f"Record label: {formatted_data.get('recordLabel')}")
+            
+            if 'tracks' in formatted_data:
+                logger.info(f"Tracks: {len(formatted_data['tracks'])}")
+            
+            return formatted_data
+            
+        except Exception as e:
+            logger.error(f"Error searching Apple Music: {e}")
+            return None
+    
+    def _is_duplicate_review(self, item):
         """Check if a review already exists in the database."""
         try:
-            conn = psycopg2.connect("postgresql://localhost/metal_albums_db")
-            cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+            if 'review' in item and 'external_review_id' in item['review'] and 'source' in item['review']:
+                external_id = item['review']['external_review_id']
+                source = item['review']['source']
+                
+                # Check for existing review
+                existing_review = db.get_review_by_external_id(source, external_id)
+                if existing_review:
+                    logger.info(f"Review already exists in database (ID: {existing_review.id})")
+                    return True
+            return False
+        except Exception as e:
+            logger.error(f"Error checking for duplicate review: {e}")
+            return False
+    
+    def _process_album(self, item):
+        """Process album data and add to database if it doesn't exist."""
+        try:
+            album_data = item['album']
             
-            if external_review_id:
-                cursor.execute("""
-                    SELECT id, album_id, source, author, rating, review_text, review_date, review_url, external_review_id
-                    FROM reviews
-                    WHERE album_id = %s AND source = %s AND external_review_id = %s
-                """, (album_id, source, external_review_id))
+            # Check if album already exists
+            band_name = album_data['band_name']
+            album_name = album_data['album_name']
+            
+            existing_album = db.get_album_by_band_and_name(band_name, album_name)
+            
+            if existing_album:
+                # Album exists, update if needed
+                album_id = existing_album['id']
+                logger.info(f"Using existing album: {band_name} - {album_name} (ID: {album_id})")
+                
+                # Only update if we have additional data
+                if 'apple_music_id' in album_data or 'genre' in album_data:
+                    # Create update data dict with only fields that need updating
+                    update_data = {}
+                    for key, value in album_data.items():
+                        if key in existing_album and existing_album[key] != value and value is not None:
+                            update_data[key] = value
+                            
+                    if update_data:
+                        db.update_album(album_id, update_data)
+                        logger.info(f"Updated album ID {album_id} with data: {update_data}")
+                
+                return album_id
             else:
-                cursor.execute("""
-                    SELECT id, album_id, source, author, rating, review_text, review_date, review_url, external_review_id
-                    FROM reviews
-                    WHERE album_id = %s AND source = %s
-                """, (album_id, source))
+                # Add new album
+                album_dict = dict(album_data)
                 
-            review = cursor.fetchone()
-            cursor.close()
-            conn.close()
-            return review
-        except Exception as e:
-            logger.error(f"Error checking for existing review: {e}")
-            return None
-            
-    def update_review(self, review_id, new_data):
-        """Update an existing review with new data."""
-        try:
-            conn = psycopg2.connect("postgresql://localhost/metal_albums_db")
-            cursor = conn.cursor()
-            
-            # Remove album_id from update data (we don't want to change the album association)
-            if 'album_id' in new_data:
-                del new_data['album_id']
+                # Extract genres from album data for proper handling
+                genres = None
+                if 'genres' in album_dict:
+                    genres = album_dict.pop('genres')
                 
-            # Build the SQL update statement dynamically
-            sql = "UPDATE reviews SET "
-            sql += ", ".join([f"{key} = %s" for key in new_data if new_data[key] is not None])
-            sql += ", updated_at = NOW() WHERE id = %s"
-            
-            # Build the values tuple (only include non-None values)
-            values = [new_data[key] for key in new_data if new_data[key] is not None]
-            values.append(review_id)
-            
-            cursor.execute(sql, tuple(values))
-            conn.commit()
-            cursor.close()
-            conn.close()
-            logger.info(f"Updated review ID {review_id}")
+                # Add the album
+                album = db.add_album(album_dict)
+                album_id = album['id']
+                logger.info(f"Added new album: {band_name} - {album_name} (ID: {album_id})")
+                
+                # If we have genres, update the album with them
+                if genres:
+                    db.update_album(album_id, {'genres': genres})
+                
+                return album_id
+                
         except Exception as e:
-            logger.error(f"Error updating review: {e}")
-            
-    def get_existing_song(self, album_id, track_number):
-        """Check if a song already exists in the database."""
-        try:
-            conn = psycopg2.connect("postgresql://localhost/metal_albums_db")
-            cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
-            cursor.execute("""
-                SELECT id, album_id, track_number, title
-                FROM songs
-                WHERE album_id = %s AND track_number = %s
-            """, (album_id, track_number))
-            song = cursor.fetchone()
-            cursor.close()
-            conn.close()
-            return song
-        except Exception as e:
-            logger.error(f"Error checking for existing song: {e}")
+            logger.error(f"Error processing album: {e}")
+            logger.error(traceback.format_exc())
             return None
-
+    
+    def _process_review(self, item, album_id):
+        """Process review data and add to database."""
+        try:
+            if 'review' in item and album_id:
+                review_data = dict(item['review'])
+                
+                # Add album_id to review data
+                review_data['album_id'] = album_id
+                
+                # Remove band_name and album_name as they're not needed in review table
+                if 'band_name' in review_data:
+                    del review_data['band_name']
+                if 'album_name' in review_data:
+                    del review_data['album_name']
+                
+                # Add the review
+                db.add_review(review_data)
+                logger.info(f"Added review for album ID {album_id} from {review_data.get('source', 'unknown')}")
+                
+        except Exception as e:
+            logger.error(f"Error processing review: {e}")
+            logger.error(traceback.format_exc())
+    
+    def _process_songs(self, item, album_id):
+        """Process song data and add to database."""
+        try:
+            if 'songs' in item and album_id:
+                for song_item in item['songs']:
+                    song_data = dict(song_item)
+                    
+                    # Add album_id
+                    song_data['album_id'] = album_id
+                    
+                    # Remove album references as they're not needed
+                    if 'album_band_name' in song_data:
+                        del song_data['album_band_name']
+                    if 'album_name' in song_data:
+                        del song_data['album_name']
+                    
+                    # Check if song already exists
+                    track_number = song_data.get('track_number')
+                    if track_number:
+                        existing_song = db.get_song_by_album_and_track(album_id, track_number)
+                        if not existing_song:
+                            db.add_song(song_data)
+                            logger.debug(f"Added song: {song_data.get('title')} to album ID {album_id}")
+                
+                logger.info(f"Processed {len(item['songs'])} songs for album ID {album_id}")
+                
+        except Exception as e:
+            logger.error(f"Error processing songs: {e}")
+            logger.error(traceback.format_exc())
+    
+    def _save_artwork(self, item, album_id):
+        """Save album artwork if available."""
+        try:
+            if 'album' in item and 'album_art_url' in item['album'] and item['album']['album_art_url'] and album_id:
+                artwork_url = item['album']['album_art_url']
+                db.save_album_artwork(album_id, artwork_url)
+                logger.info(f"Saved artwork for album ID {album_id}")
+                
+        except Exception as e:
+            logger.error(f"Error saving artwork: {e}")
+            logger.error(traceback.format_exc())
+    
     def close_spider(self, spider):
         """Close the database connection when the spider finishes."""
         logger.info(f"Spider {spider.name} finished")

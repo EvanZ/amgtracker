@@ -273,18 +273,18 @@ export const appleMusicApi = {
 // API methods for scraper
 export const scraperApi = {
   // Start scraping process
-  startScraping: async (cutoffDate) => {
+  startScraping: async (cutoffDate, appleMusic = true) => {
     try {
-      console.log(`DEBUG: Starting scraper API call with cutoff date: ${cutoffDate}`)
+      console.log(`DEBUG: Starting scraper API call with cutoff date: ${cutoffDate}, Apple Music: ${appleMusic}`)
       console.log(`DEBUG: API base URL: ${api.defaults.baseURL}`)
       
       // Log the full request URL and body
       const requestUrl = `${api.defaults.baseURL}/scrape`
-      const requestBody = { cutoff_date: cutoffDate }
+      const requestBody = { cutoff_date: cutoffDate, apple_music: appleMusic }
       console.log(`DEBUG: Full request URL: ${requestUrl}`)
       console.log(`DEBUG: Request body:`, requestBody)
       
-      const response = await api.post('/scrape', { cutoff_date: cutoffDate })
+      const response = await api.post('/scrape', { cutoff_date: cutoffDate, apple_music: appleMusic })
       
       // Log the response
       console.log(`DEBUG: Scraper API response:`, response.data)

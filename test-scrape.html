@@ -79,6 +79,13 @@
             </script>
         </div>
         
+        <div style="margin-bottom: 20px;">
+            <label for="enable-apple-music">
+                <input type="checkbox" id="enable-apple-music" checked> 
+                Enable Apple Music Integration
+            </label>
+        </div>
+        
         <button onclick="startScraping()">Start Scraping</button>
         
         <h3>Request Details:</h3>
@@ -92,10 +99,12 @@
         // Start the scraping process
         async function startScraping() {
             const cutoffDate = document.getElementById('cutoff-date').value;
+            const enableAppleMusic = document.getElementById('enable-apple-music').checked;
             const apiUrl = 'http://localhost:8000/scrape';
             
             const requestBody = {
-                cutoff_date: cutoffDate
+                cutoff_date: cutoffDate,
+                apple_music: enableAppleMusic
             };
             
             // Display request details

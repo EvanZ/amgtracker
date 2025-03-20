@@ -27,7 +27,10 @@ async function testBackendConnection() {
     // Test scrape endpoint
     const cutoffDate = '2025-03-01';
     console.log(`Testing scrape endpoint with cutoff date: ${cutoffDate}`);
-    const scrapeResponse = await api.post('/scrape', { cutoff_date: cutoffDate });
+    const scrapeResponse = await api.post('/scrape', { 
+      cutoff_date: cutoffDate,
+      apple_music: true
+    });
     console.log('Scrape endpoint response:', scrapeResponse.data);
     
     console.log('✅ All API tests passed!');
