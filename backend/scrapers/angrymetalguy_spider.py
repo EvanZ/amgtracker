@@ -257,37 +257,7 @@ class AngryMetalGuySpider(scrapy.Spider):
             review_text = review_text.strip()
             
             logger.info(f"Extracted review data: {band_name} - {album_name}, Rating: {rating}, Date: {review_date}, Author: {author}")
-            
-            # Look for an existing album by band_name and album_name
-            existing_album = db.session.query(Album).filter(
-                Album.band_name == band_name,
-                Album.album_name == album_name
-            ).first()
-            
-            # If album exists, add this review to it
-            if existing_album:
-                logger.info(f"Album already exists in database: {band_name} - {album_name}")
-                
-                # Add the new review for this existing album
-                review_data = {
-                    'album_id': existing_album.id,
-                    'source': 'AngryMetalGuy',
-                    'author': author,
-                    'rating': rating,
-                    'review_text': review_text,
-                    'review_url': review_url,
-                    'review_date': review_date,
-                    'external_review_id': external_review_id
-                }
-                db.add_review(review_data)
-                logger.info(f"Added new review for existing album: {band_name} - {album_name}")
-                
-                # If Apple Music is enabled, update the album data if needed
-                if self.enable_apple_music and not existing_album.apple_music_id:
-                    self.update_album_with_apple_music(existing_album.id, band_name, album_name)
-                
-                return
-            
+                        
             # If album doesn't exist, create it
             album_data = {
                 'band_name': band_name,
