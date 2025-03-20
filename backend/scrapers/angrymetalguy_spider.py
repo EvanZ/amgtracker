@@ -228,6 +228,28 @@ class AngryMetalGuySpider(scrapy.Spider):
             
             review_text = review_text.strip()
             
+            # Extract album artwork URL from the review page
+            amg_artwork_url = None
+            
+            # First try images directly inside the content area
+            for img in response.css('div.entry-content img'):
+                img_class = img.css('::attr(class)').get() or ''
+                img_src = img.css('::attr(src)').get()
+                
+                # Filter out icons, banners, and advertisements
+                if img_src and 'icon' not in img_class.lower() and 'banner' not in img_class.lower():
+                    amg_artwork_url = img_src
+                    break
+            
+            # If no suitable image found in the content, try the featured image
+            if not amg_artwork_url:
+                featured_img = response.css('img.wp-post-image::attr(src)').get()
+                if featured_img:
+                    amg_artwork_url = featured_img
+            
+            if amg_artwork_url:
+                logger.info(f"Found artwork URL from AMG: {amg_artwork_url}")
+            
             logger.info(f"Extracted review data: {band_name} - {album_name}, Rating: {rating}, Date: {review_date}, Author: {author}")
                         
             # Create Album item
@@ -236,6 +258,7 @@ class AngryMetalGuySpider(scrapy.Spider):
                 album_name=album_name,
                 genre=None,  # Will be populated by pipeline if needed
                 release_date=None,  # Will be populated by pipeline if needed
+                amg_artwork_url=amg_artwork_url  # Add the AMG artwork URL
             )
             
             # Create Review item

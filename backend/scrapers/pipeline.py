@@ -7,6 +7,8 @@ import json
 import asyncio
 from urllib.parse import urljoin, urlparse
 from datetime import datetime
+import requests
+import shutil
 
 # Configure logging
 logging.basicConfig(
@@ -59,51 +61,136 @@ class MetalAlbumPipeline:
                 logger.error(f"Error initializing Apple Music client: {e}")
                 self.enable_apple_music = False
     
+    def _get_album_art_url(self, item):
+        """
+        Get the album art URL, using Apple Music as primary source and AMG as fallback.
+        
+        Args:
+            item (MetalAlbumItem): The item containing album information.
+            
+        Returns:
+            str: The album art URL, or None if not available.
+        """
+        # First priority: Apple Music artwork if available
+        if "album" in item and item["album"].get("album_art_url"):
+            return item["album"]["album_art_url"]
+        
+        # Second priority: AMG artwork as fallback
+        if "album" in item and item["album"].get("amg_artwork_url"):
+            logger.info(f"Using AMG artwork as fallback for {item['album']['band_name']} - {item['album']['album_name']}")
+            return item["album"]["amg_artwork_url"]
+        
+        # No artwork available
+        return None
+
     def process_item(self, item, spider):
         """Process a scraped album item and save it to the database."""
         try:
+            logger.info(f"Processing item: {item['album']['band_name']} - {item['album']['album_name']}")
+            
             # Check for review duplicates first
             if self._is_duplicate_review(item):
-                logger.info("Skipping duplicate review")
                 return item
+                
+            # Extract album and review data
+            album_item = item['album']
+            review_item = item['review']
             
-            # Check if the album already exists
-            band_name = item['album']['band_name']
-            album_name = item['album']['album_name'] 
-            existing_album = db.get_album_by_band_and_name(band_name, album_name)
+            # Check if the album already exists in the database
+            existing_album = db.get_album_by_band_and_name(
+                album_item['band_name'], 
+                album_item['album_name']
+            )
             
-            # If album exists, just add the review
             if existing_album:
-                album_id = existing_album['id']
-                logger.info(f"Using existing album: {band_name} - {album_name} (ID: {album_id})")
-                self._process_review(item, album_id)
+                logger.info(f"Album {album_item['band_name']} - {album_item['album_name']} already exists, adding review only.")
+                
+                # Add the review to the existing album
+                review_data = {
+                    "album_id": existing_album["id"],
+                    "source": review_item["source"],
+                    "author": review_item["author"],
+                    "rating": review_item["rating"],
+                    "review_text": review_item["review_text"],
+                    "review_url": review_item["review_url"],
+                    "review_date": review_item["review_date"],
+                    "external_review_id": review_item["external_review_id"]
+                }
+                
+                db.add_review(review_data)
+                logger.info(f"Added review for existing album {album_item['band_name']} - {album_item['album_name']}")
+                
                 return item
-                
-            # For new albums, enrich with Apple Music data if enabled
-            if self.enable_apple_music:
-                self._enrich_with_apple_music(item)
-                
-            # Process the album (now potentially enriched with Apple Music data)
-            album_id = self._process_album(item)
-            if not album_id:
-                logger.error("Failed to process album")
-                return item
-                
-            # Process the review
-            self._process_review(item, album_id)
             
-            # Process songs if any
-            if 'songs' in item and item['songs']:
-                self._process_songs(item, album_id)
-                
-            # Save album artwork if available
-            self._save_artwork(item, album_id)
+            # Album doesn't exist, search for it on Apple Music if enabled
+            if self.enable_apple_music:
+                logger.info(f"Searching for {album_item['band_name']} - {album_item['album_name']} on Apple Music")
+                self._enrich_with_apple_music(item)
+            
+            # Get the appropriate album art URL (Apple Music or AMG fallback)
+            album_art_url = self._get_album_art_url(item)
+            
+            # Create the album entry
+            album_data = {
+                "band_name": album_item['band_name'],
+                "album_name": album_item['album_name'],
+                "genre": album_item.get('genre'),
+                "release_date": album_item.get('release_date'),
+                "apple_music_id": album_item.get('apple_music_id'),
+                "apple_music_url": album_item.get('apple_music_url'),
+                "album_art_url": album_art_url,  # Use the original URL directly
+                "record_label": album_item.get('record_label'),
+                "total_runtime": album_item.get('total_runtime'),
+                "embed_code": album_item.get('embed_code')
+            }
+            
+            # Add album to database first to get the real album ID
+            new_album = db.add_album(album_data)
+            
+            # Download artwork with the correct album ID if URL is available
+            local_art_path = None
+            if album_art_url and new_album:
+                try:
+                    # Download the artwork with the real album ID
+                    local_art_path = self._download_album_artwork(new_album["id"], album_art_url, album_item['band_name'], album_item['album_name'])
+                    if local_art_path:
+                        logger.info(f"Downloaded artwork for {album_item['band_name']} - {album_item['album_name']} to {local_art_path}")
+                        # Update the album with the local_art_path
+                        db.update_album(new_album["id"], {"local_art_path": local_art_path})
+                except Exception as e:
+                    logger.error(f"Error downloading artwork: {e}")
+            
+            # Add the review
+            review_data = {
+                "album_id": new_album["id"],
+                "source": review_item["source"],
+                "author": review_item["author"],
+                "rating": review_item["rating"],
+                "review_text": review_item["review_text"],
+                "review_url": review_item["review_url"],
+                "review_date": review_item["review_date"],
+                "external_review_id": review_item["external_review_id"]
+            }
+            
+            db.add_review(review_data)
+            
+            # Add songs to album if available
+            if item.get('songs'):
+                for song_item in item['songs']:
+                    song_data = {
+                        "album_id": new_album["id"],
+                        "track_number": song_item["track_number"],
+                        "title": song_item["title"],
+                        "duration": song_item["duration"]
+                    }
+                    db.add_song(song_data)
+                logger.info(f"Added {len(item['songs'])} songs to album {album_item['band_name']} - {album_item['album_name']}")
             
             logger.info(f"Processed item for {item['album']['band_name']} - {item['album']['album_name']}")
             
         except Exception as e:
             logger.error(f"Error processing item: {e}")
-            logger.error(traceback.format_exc())
+            logger.exception(e)
             
         return item
     
@@ -118,12 +205,11 @@ class MetalAlbumPipeline:
             
             apple_music_album = self.search_apple_music(band_name, album_name)
             if apple_music_album:
-                # Update album item with Apple Music data
-                item['album'].update({
+                # Prepare update data with all fields except album_art_url
+                update_data = {
                     'apple_music_id': apple_music_album.get('id'),
                     'apple_music_artist_id': apple_music_album.get('artistId'),
                     'apple_music_url': apple_music_album.get('url'),
-                    'album_art_url': apple_music_album.get('artwork_url'),
                     'release_date': datetime.strptime(apple_music_album.get('release_date'), '%Y-%m-%d').date() if apple_music_album.get('release_date') else None,
                     'genre': ', '.join(apple_music_album.get('genres', [])),
                     'copyright': apple_music_album.get('copyright'),
@@ -132,7 +218,14 @@ class MetalAlbumPipeline:
                     'total_runtime': apple_music_album.get('total_runtime'),
                     'embed_code': apple_music_album.get('embed_code'),
                     'genres': apple_music_album.get('genres', [])
-                })
+                }
+                
+                # Only add album_art_url if it's not None
+                if apple_music_album.get('artwork_url'):
+                    update_data['album_art_url'] = apple_music_album.get('artwork_url')
+                
+                # Update album item with Apple Music data
+                item['album'].update(update_data)
                 
                 # Add songs if available
                 if 'tracks' in apple_music_album:
@@ -381,3 +474,50 @@ class MetalAlbumPipeline:
     def close_spider(self, spider):
         """Close the database connection when the spider finishes."""
         logger.info(f"Spider {spider.name} finished")
+
+    def _download_album_artwork(self, album_id, artwork_url, band_name, album_name):
+        """
+        Download album artwork from the given URL and return the local path.
+        
+        Args:
+            album_id (int): Album ID to use in the filename
+            artwork_url (str): URL to download artwork from
+            band_name (str): Band name for the filename
+            album_name (str): Album name for the filename
+            
+        Returns:
+            str: Local path to the saved artwork, or None if download failed
+        """
+        if not artwork_url:
+            logger.warning(f"No artwork URL provided for {band_name} - {album_name}")
+            return None
+        
+        try:
+            # Create covers directory if it doesn't exist
+            covers_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../covers'))
+            os.makedirs(covers_dir, exist_ok=True)
+            
+            # Generate filename based on artist, album name, and ID
+            safe_artist = "".join(c for c in band_name if c.isalnum() or c == ' ').strip().replace(' ', '_')
+            safe_album = "".join(c for c in album_name if c.isalnum() or c == ' ').strip().replace(' ', '_')
+            
+            filename = f"{safe_artist}_{safe_album}_{album_id}.jpg"
+            filepath = os.path.join(covers_dir, filename)
+            
+            # Download the image
+            response = requests.get(artwork_url, stream=True)
+            response.raise_for_status()
+            
+            with open(filepath, 'wb') as f:
+                response.raw.decode_content = True
+                shutil.copyfileobj(response.raw, f)
+            
+            # Return the relative path to be stored in the database
+            relative_path = os.path.join('covers', filename)
+            logger.info(f"Downloaded artwork to {filepath}")
+            return relative_path
+            
+        except Exception as e:
+            logger.error(f"Error downloading artwork for {band_name} - {album_name}: {e}")
+            logger.error(traceback.format_exc())
+            return None

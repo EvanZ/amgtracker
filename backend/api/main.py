@@ -13,6 +13,7 @@ import requests
 import time
 import json
 import asyncio
+from fastapi.staticfiles import StaticFiles
 
 # Add parent directory to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
@@ -47,6 +48,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Import and configure static files serving
+covers_path = os.path.join(os.path.dirname(__file__), "../../covers")
+os.makedirs(covers_path, exist_ok=True)
+
+# Mount the covers directory for static file serving
+app.mount("/covers", StaticFiles(directory=covers_path), name="covers")
 
 # Add the Scrape request model
 class ScrapeRequest(BaseModel):

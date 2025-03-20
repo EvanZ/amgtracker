@@ -9,6 +9,7 @@ class AlbumItem(scrapy.Item):
     genre = scrapy.Field()
     release_date = scrapy.Field()
     album_art_url = scrapy.Field()
+    amg_artwork_url = scrapy.Field()
     apple_music_id = scrapy.Field()
     apple_music_artist_id = scrapy.Field()
     apple_music_url = scrapy.Field()
