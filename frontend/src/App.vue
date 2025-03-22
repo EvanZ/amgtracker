@@ -7,7 +7,6 @@
       <nav>
         <router-link to="/">Home</router-link>
         <router-link to="/playlists">Playlists</router-link>
-        <router-link to="/websocket-test">WebSocket Test</router-link>
       </nav>
     </header>
     
@@ -119,7 +118,7 @@ export default {
         
         // Show notification about the new album with longer duration
         notificationService.success(
-          `New album added: ${message.band_name} - ${message.album_name}`,
+          `New album added: ${message.band_name} - ${message.album_name}${message.rating ? ` (Rating: ${message.rating.toFixed(1)})` : ''}`,
           {
             title: 'New Album Added!',
             duration: 10000,
@@ -142,6 +141,14 @@ export default {
           setTimeout(() => {
             recentlyAddedAlbumId.value = null
           }, 10000) // 10 seconds highlight
+          
+          // If the album has a high rating (4.0 or higher), update the score safety badge
+          if (message.has_high_rating && message.rating >= 4.0) {
+            console.log('Album has high rating, triggering score safety update')
+            // Create a custom event to notify HomeView to update score safety
+            const scoreSafetyUpdateEvent = new CustomEvent('score-safety:update')
+            document.dispatchEvent(scoreSafetyUpdateEvent)
+          }
         } catch (error) {
           console.error('Error fetching new album details:', error)
           notificationService.error(

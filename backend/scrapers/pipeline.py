@@ -499,6 +499,27 @@ class MetalAlbumPipeline:
     def _send_new_album_notification(self, album_id, band_name, album_name):
         """Send a notification about a new album using the HTTP API endpoint."""
         try:
+            # Check if the album has a high rating (>=4.0) review
+            high_rating = None
+            try:
+                # Get the album details which include reviews
+                album_details = db.get_album_details(album_id)
+                if album_details and 'reviews' in album_details:
+                    # Find the highest rated review
+                    reviews = album_details['reviews']
+                    if reviews:
+                        # Get reviews with ratings
+                        rated_reviews = [r for r in reviews if r.get('rating') is not None]
+                        if rated_reviews:
+                            # Get the highest rating
+                            highest_review = max(rated_reviews, key=lambda r: r.get('rating', 0))
+                            if highest_review and highest_review.get('rating', 0) >= 4.0:
+                                high_rating = highest_review.get('rating')
+                                logger.info(f"Album has high rating: {high_rating}")
+            except Exception as e:
+                logger.error(f"Error checking for high rating: {e}")
+                logger.error(traceback.format_exc())
+            
             # Use the HTTP endpoint instead of direct WebSocket access
             api_url = "http://localhost:8000/notifications/send"
             payload = {
@@ -506,7 +527,9 @@ class MetalAlbumPipeline:
                 "album_id": album_id,
                 "band_name": band_name,
                 "album_name": album_name,
-                "timestamp": datetime.now().isoformat()
+                "timestamp": datetime.now().isoformat(),
+                "has_high_rating": high_rating is not None,
+                "rating": high_rating
             }
             
             # Make a POST request to the API endpoint
@@ -518,6 +541,8 @@ class MetalAlbumPipeline:
             
             if response.status_code == 200:
                 logger.info(f"Successfully sent notification for new album: {band_name} - {album_name}")
+                if high_rating:
+                    logger.info(f"Album has high rating: {high_rating}")
             else:
                 logger.warning(f"Failed to send notification. Status code: {response.status_code}, Response: {response.text}")
                 

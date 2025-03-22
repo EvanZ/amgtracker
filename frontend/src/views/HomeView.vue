@@ -361,9 +361,6 @@ export default {
         const data = await response.json()
         console.log("Direct fetch response data:", data)
         
-        // Show a notification that scraping has started
-        alert(`Scraping started! Cutoff date: ${cutoffDate.value}, Apple Music: ${enableAppleMusic.value ? 'enabled' : 'disabled'}`)
-        
         // Fetch albums after a delay (to show any immediately processed albums)
         setTimeout(() => {
           console.log("Fetching albums after scrape initial batch...")
@@ -406,6 +403,12 @@ export default {
       fetchAlbums()
       
       // Refresh score safety data
+      fetchScoreSafety()
+    }
+    
+    // Handle score safety update event (triggered by new high-rated albums)
+    const handleScoreSafetyUpdate = () => {
+      console.log('Score safety update event received')
       fetchScoreSafety()
     }
     
@@ -525,6 +528,9 @@ export default {
         
         // Listen for scraping finished event
         document.addEventListener('scraping:finished', handleScrapingFinished)
+        
+        // Listen for score safety update event
+        document.addEventListener('score-safety:update', handleScoreSafetyUpdate)
       } catch (err) {
         console.error('Error loading initial data:', err)
       }
@@ -538,6 +544,7 @@ export default {
       
       // Remove event listeners
       document.removeEventListener('scraping:finished', handleScrapingFinished)
+      document.removeEventListener('score-safety:update', handleScoreSafetyUpdate)
     })
     
     // Watch for Apple Music filter changes for debugging
@@ -563,7 +570,18 @@ export default {
       if (!albumToDelete.value) return
       
       try {
+        // Check if the album has any high ratings (>= 4) before deletion
+        const hasHighRating = albumToDelete.value.reviews && 
+          albumToDelete.value.reviews.some(review => review.rating >= 4)
+        
         await albumsStore.deleteAlbum(albumToDelete.value.id)
+        
+        // If the album had high ratings, refresh the score safety data
+        if (hasHighRating) {
+          console.log('Album had high rating, refreshing score safety data')
+          fetchScoreSafety()
+        }
+        
         // Show success message
         alert(`Album "${albumToDelete.value.band_name} - ${albumToDelete.value.album_name}" has been deleted.`)
       } catch (error) {

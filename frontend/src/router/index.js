@@ -23,11 +23,6 @@ const routes = [
     path: '/playlists',
     name: 'playlists',
     component: () => import('../views/PlaylistsView.vue')
-  },
-  {
-    path: '/websocket-test',
-    name: 'websocket-test',
-    component: () => import('../views/WebSocketTestView.vue')
   }
 ]
 
