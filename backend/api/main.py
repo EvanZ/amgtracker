@@ -253,13 +253,60 @@ async def delete_album(album_id: int = Path(..., description="Album ID")):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error deleting album {album_id}: {str(e)}")
-        logger.error(f"Error details: {traceback.format_exc()}")
+        logger.error(f"Error deleting album: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/score-safety", tags=["Stats"])
+async def get_score_safety():
+    """Get days since the last review with a rating of 4.0 or higher."""
+    try:
+        # Get the most recent review with rating >= 4.0
+        query = db.session.query(
+            DBReview, 
+            DBAlbum.band_name, 
+            DBAlbum.album_name
+        ).join(
+            DBAlbum, 
+            DBReview.album_id == DBAlbum.id
+        ).filter(
+            DBReview.rating >= 4.0,
+            DBReview.review_date.isnot(None)
+        ).order_by(
+            DBReview.review_date.desc()
+        ).first()
+        
+        if not query:
+            return {
+                "days": None,
+                "last_high_rating": None
+            }
+            
+        review, band_name, album_name = query
+        
+        # Calculate days since this review
+        today = datetime.datetime.now().date()
+        review_date = review.review_date
+        days_since = (today - review_date).days
+        
+        return {
+            "days": days_since,
+            "last_high_rating": {
+                "review_id": review.id,
+                "album_id": review.album_id,
+                "band_name": band_name,
+                "album_name": album_name,
+                "rating": review.rating,
+                "source": review.source,
+                "date": review_date.isoformat() if review_date else None
+            }
+        }
+    except Exception as e:
+        logger.error(f"Error getting score safety: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/genres", tags=["Filters"])
 async def get_genres():
-    """Get a list of all genres in the database."""
+    """Get a list of all genres."""
     try:
         genres = db.get_genres()
         return {"genres": genres}

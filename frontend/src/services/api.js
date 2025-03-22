@@ -207,6 +207,17 @@ export const albumsApi = {
     }
   },
   
+  // Get score safety (days since last 4.0+ rating)
+  getScoreSafety: async () => {
+    try {
+      const response = await api.get('/score-safety')
+      return response.data
+    } catch (error) {
+      console.error('Error fetching score safety:', error)
+      return { days: null, last_high_rating: null }
+    }
+  },
+  
   // Delete an album
   deleteAlbum: async (albumId) => {
     try {

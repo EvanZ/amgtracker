@@ -4,6 +4,27 @@
       <h1>Discover the Best New Metal Albums</h1>
       <p>Stay updated with the latest and greatest releases across all metal genres</p>
       
+      <div class="score-safety-badge" v-if="scoreSafety && scoreSafety.days !== null">
+        <div class="badge-content">
+          <div class="days-count">{{ scoreSafety.days }}</div>
+          <div class="badge-label">DAYS SINCE LAST 4.0+ RATING</div>
+        </div>
+        <div class="badge-details" v-if="scoreSafety.last_high_rating">
+          <router-link 
+            :to="`/albums/${scoreSafety.last_high_rating.album_id}`" 
+            class="album-link"
+          >
+            <div class="album-info">
+              {{ scoreSafety.last_high_rating.band_name }} - {{ scoreSafety.last_high_rating.album_name }}
+            </div>
+            <div class="rating-info">
+              Rating: {{ formatRating(scoreSafety.last_high_rating.rating) }} on {{ scoreSafety.last_high_rating.source }}
+              <i class="fas fa-arrow-right view-icon"></i>
+            </div>
+          </router-link>
+        </div>
+      </div>
+      
       <div class="scrape-section">
         <div class="date-filter">
           <label for="cutoff-date">Date:</label>
@@ -199,7 +220,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
-import { scraperApi } from '../services/api'
+import { scraperApi, albumsApi } from '../services/api'
 import { format } from 'date-fns'
 
 export default {
@@ -216,6 +237,7 @@ export default {
     const infiniteScrollTrigger = ref(null)
     const observer = ref(null)
     const debug = ref(true)
+    const scoreSafety = ref(null)
     
     // Format today's date for the max attribute of the date input
     const todayFormatted = computed(() => {
@@ -382,6 +404,9 @@ export default {
       // Fetch latest albums to show the results
       albumsStore.setPage(1)
       fetchAlbums()
+      
+      // Refresh score safety data
+      fetchScoreSafety()
     }
     
     // Setup intersection observer for infinite scrolling
@@ -477,10 +502,23 @@ export default {
       }
     }
     
+    // Fetch the score safety data
+    const fetchScoreSafety = async () => {
+      try {
+        const data = await albumsApi.getScoreSafety()
+        scoreSafety.value = data
+        console.log('Score safety data:', data)
+      } catch (error) {
+        console.error('Error fetching score safety:', error)
+      }
+    }
+    
     // Load initial data on component mount
     onMounted(async () => {
       try {
         await fetchAlbums() // Make sure data is loaded when component mounts
+        fetchScoreSafety() // Fetch score safety data
+        
         nextTick(() => {
           setupInfiniteScroll() // Setup infinite scroll after data is loaded
         })
@@ -568,7 +606,8 @@ export default {
       cancelDelete,
       confirmDeleteAction,
       enableAppleMusic,
-      isScrapingActive
+      isScrapingActive,
+      scoreSafety
     }
   }
 }
@@ -582,6 +621,7 @@ export default {
   background-color: var(--secondary-color);
   border-radius: 8px;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+  position: relative;
 }
 
 .hero h1 {
@@ -596,6 +636,104 @@ export default {
   max-width: 600px;
   margin: 0 auto 1.5rem;
   color: var(--light-text);
+}
+
+.score-safety-badge {
+  background-color: var(--accent-color);
+  color: white;
+  border-radius: 8px;
+  padding: 1.25rem;
+  margin: 1.5rem auto;
+  max-width: 400px;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.score-safety-badge::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0) 100%);
+  pointer-events: none;
+}
+
+.score-safety-badge:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 15px rgba(0, 0, 0, 0.4);
+}
+
+.badge-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.days-count {
+  font-size: 3rem;
+  font-weight: bold;
+  line-height: 1;
+  font-family: 'Cinzel', serif;
+  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.badge-label {
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  max-width: 150px;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.badge-details {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  font-size: 0.9rem;
+}
+
+.album-link {
+  color: white;
+  text-decoration: none;
+  display: block;
+  transition: opacity 0.3s ease;
+}
+
+.album-link:hover {
+  opacity: 0.9;
+}
+
+.album-info {
+  font-weight: bold;
+  margin-bottom: 0.25rem;
+}
+
+.rating-info {
+  font-size: 0.8rem;
+  opacity: 0.9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.view-icon {
+  opacity: 0;
+  transform: translateX(-5px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.album-link:hover .view-icon {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .scrape-section {
