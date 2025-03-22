@@ -159,11 +159,40 @@ export const useAlbumsStore = defineStore('albums', {
         }
         
         this.currentAlbum = albumDetails
+        
+        // Add or update this album in the main albums list
+        this.addOrUpdateAlbum(albumDetails)
+        
+        return albumDetails
       } catch (error) {
         this.error = error.message || `Failed to fetch album ${albumId}`
         console.error('Error in fetchAlbumDetails:', error)
+        throw error
       } finally {
         this.loading = false
+      }
+    },
+    
+    // Add or update an album in the list, optionally adding it to the top
+    addOrUpdateAlbum(album, addToTop = true) {
+      if (!album || !album.id) return
+      
+      // Check if the album already exists in our list
+      const existingIndex = this.albums.findIndex(a => a.id === album.id)
+      
+      if (existingIndex >= 0) {
+        // Update the existing album with new data
+        this.albums[existingIndex] = { ...this.albums[existingIndex], ...album }
+      } else {
+        // Add the new album, either at the top or end of the list
+        if (addToTop) {
+          this.albums.unshift(album)
+        } else {
+          this.albums.push(album)
+        }
+        
+        // Update total count in pagination
+        this.pagination.total += 1
       }
     },
     

@@ -10,6 +10,8 @@ from datetime import datetime
 import requests
 import shutil
 
+from backend.api.main import manager
+
 # Configure logging
 logging.basicConfig(
     level=logging.INFO,
@@ -43,6 +45,17 @@ class MetalAlbumPipeline:
         """Initialize the pipeline with an Apple Music client if enabled."""
         self.enable_apple_music = os.environ.get('ENABLE_APPLE_MUSIC', 'true').lower() == 'true'
         self.apple_music_client = None
+        
+        # Create an event loop for async operations
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        
+        # Stats tracking
+        self.stats = {
+            'albums_added': 0,
+            'reviews_added': 0,
+            'start_time': datetime.now()
+        }
         
         # Initialize Apple Music client if enabled
         if self.enable_apple_music:
@@ -120,6 +133,9 @@ class MetalAlbumPipeline:
                 db.add_review(review_data)
                 logger.info(f"Added review for existing album {album_item['band_name']} - {album_item['album_name']}")
                 
+                # Increment review counter
+                self.stats['reviews_added'] += 1
+                
                 return item
             
             # Album doesn't exist, search for it on Apple Music if enabled
@@ -146,6 +162,11 @@ class MetalAlbumPipeline:
             
             # Add album to database first to get the real album ID
             new_album = db.add_album(album_data)
+            
+            # Increment album counter when a new album is successfully added
+            if new_album:
+                self.stats['albums_added'] += 1
+                logger.info(f"Album counter incremented to: {self.stats['albums_added']}")
             
             # Download artwork with the correct album ID if URL is available
             local_art_path = None
@@ -186,8 +207,12 @@ class MetalAlbumPipeline:
                     db.add_song(song_data)
                 logger.info(f"Added {len(item['songs'])} songs to album {album_item['band_name']} - {album_item['album_name']}")
             
-            logger.info(f"Processed item for {item['album']['band_name']} - {item['album']['album_name']}")
+            self._send_new_album_notification(new_album["id"], album_item['band_name'], album_item['album_name'])
             
+            message = f"Processed item for {item['album']['band_name']} - {item['album']['album_name']}"
+            logger.info(message)
+            
+
         except Exception as e:
             logger.error(f"Error processing item: {e}")
             logger.exception(e)
@@ -471,9 +496,92 @@ class MetalAlbumPipeline:
             logger.error(f"Error saving artwork: {e}")
             logger.error(traceback.format_exc())
     
+    def _send_new_album_notification(self, album_id, band_name, album_name):
+        """Send a notification about a new album using the HTTP API endpoint."""
+        try:
+            # Use the HTTP endpoint instead of direct WebSocket access
+            api_url = "http://localhost:8000/notifications/send"
+            payload = {
+                "type": "new_album",
+                "album_id": album_id,
+                "band_name": band_name,
+                "album_name": album_name,
+                "timestamp": datetime.now().isoformat()
+            }
+            
+            # Make a POST request to the API endpoint
+            response = requests.post(
+                api_url,
+                json=payload,
+                headers={"Content-Type": "application/json"}
+            )
+            
+            if response.status_code == 200:
+                logger.info(f"Successfully sent notification for new album: {band_name} - {album_name}")
+            else:
+                logger.warning(f"Failed to send notification. Status code: {response.status_code}, Response: {response.text}")
+                
+        except Exception as e:
+            logger.error(f"Error sending notification: {e}")
+            logger.error(traceback.format_exc())
+            
+    def _send_scraping_finished_notification(self, spider_name, stats=None):
+        """Send a notification that scraping has finished."""
+        try:
+            # Use the HTTP endpoint for notifications
+            api_url = "http://localhost:8000/notifications/send"
+            
+            # Calculate duration
+            duration_seconds = 0
+            if self.stats.get('start_time'):
+                end_time = datetime.now()
+                duration = end_time - self.stats.get('start_time')
+                duration_seconds = int(duration.total_seconds())
+            
+            # Use class stats if none provided
+            if not stats:
+                stats = {
+                    "albums_added": self.stats.get('albums_added', 0),
+                    "reviews_added": self.stats.get('reviews_added', 0),
+                    "duration_seconds": duration_seconds
+                }
+            
+            # Create payload
+            payload = {
+                "type": "scraping_finished",
+                "spider_name": spider_name,
+                "stats": stats,
+                "timestamp": datetime.now().isoformat()
+            }
+            
+            # Make a POST request to the API endpoint
+            response = requests.post(
+                api_url,
+                json=payload,
+                headers={"Content-Type": "application/json"}
+            )
+            
+            if response.status_code == 200:
+                logger.info(f"Successfully sent scraping finished notification for {spider_name} with stats: {stats}")
+            else:
+                logger.warning(f"Failed to send scraping finished notification. Status code: {response.status_code}, Response: {response.text}")
+                
+        except Exception as e:
+            logger.error(f"Error sending scraping finished notification: {e}")
+            logger.error(traceback.format_exc())
+            
     def close_spider(self, spider):
-        """Close the database connection when the spider finishes."""
+        """Close the database connection and event loop when the spider finishes."""
         logger.info(f"Spider {spider.name} finished")
+        
+        # Send notification that scraping has finished
+        self._send_scraping_finished_notification(spider.name)
+        
+        # Close the event loop
+        if self.loop and self.loop.is_running():
+            self.loop.stop()
+        if self.loop and not self.loop.is_closed():
+            self.loop.close()
 
     def _download_album_artwork(self, album_id, artwork_url, band_name, album_name):
         """

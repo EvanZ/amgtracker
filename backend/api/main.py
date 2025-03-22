@@ -445,32 +445,37 @@ async def test_notification(
     message: str = "Test notification", 
     level: str = "info"
 ):
-    """Trigger a test notification after a specified delay."""
-    # Input validation
-    if delay < 1:
-        delay = 1
-    elif delay > 60:
-        delay = 60
+    """Test the WebSocket notification system with a delayed message."""
+    try:
+        background_tasks.add_task(send_delayed_notification, delay, message, level)
+        return {
+            "status": "success", 
+            "message": f"Notification scheduled with {delay}s delay",
+            "notification": {"message": message, "level": level}
+        }
+    except Exception as e:
+        logger.error(f"Error scheduling notification: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/notifications/send", tags=["WebSocket"])
+async def send_notification(data: Dict[str, Any]):
+    """Send a notification immediately to all connected WebSocket clients."""
+    try:
+        # Convert the data to a JSON string
+        json_data = json.dumps(data)
         
-    if not message or not message.strip():
-        message = "This is a test notification"
-    
-    # Validate notification level
-    valid_levels = ["info", "success", "warning", "error"]
-    if level not in valid_levels:
-        level = "info"
-    
-    logger.info(f"Scheduling notification with {delay}s delay: '{message}' (level: {level})")
-    
-    # Schedule the notification in the background
-    background_tasks.add_task(send_delayed_notification, delay, message, level)
-    
-    return {
-        "status": "scheduled",
-        "delay": delay,
-        "message": message,
-        "level": level
-    }
+        # Broadcast the message to all clients
+        await manager.broadcast(json_data)
+        
+        return {
+            "status": "success",
+            "message": "Notification sent successfully",
+            "notification": data
+        }
+    except Exception as e:
+        logger.error(f"Error sending notification: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
     import uvicorn

@@ -28,7 +28,8 @@
 import NotificationContainer from './components/NotificationContainer.vue'
 import { websocketService } from './services/websocket'
 import { notificationService } from './services/notification'
-import { onMounted, onUnmounted, computed } from 'vue'
+import { useAlbumsStore } from './store/albums'
+import { onMounted, onUnmounted, computed, ref } from 'vue'
 
 export default {
   name: 'App',
@@ -39,8 +40,15 @@ export default {
     // Compute current year for footer
     const currentYear = computed(() => new Date().getFullYear())
     
-    // WebSocket notification listener
+    // Initialize albums store
+    const albumsStore = useAlbumsStore()
+    
+    // Track recently added albums for highlight animation
+    const recentlyAddedAlbumId = ref(null)
+    
+    // WebSocket notification listeners
     let notificationUnsubscribe = null
+    let newAlbumUnsubscribe = null
 
     onMounted(() => {
       console.log('App mounted - clearing notifications and setting up WebSocket')
@@ -92,6 +100,104 @@ export default {
           duration: message.duration || 5000
         })
       })
+      
+      // Listen for new album messages
+      newAlbumUnsubscribe = websocketService.addListener('new_album', async (message) => {
+        console.log('New album notification received:', message)
+        
+        // Skip if message is invalid
+        if (!message || typeof message !== 'object') {
+          console.warn('Received invalid new_album message - ignoring')
+          return
+        }
+        
+        // Ensure album data is present
+        if (!message.album_id || !message.band_name || !message.album_name) {
+          console.warn('Received incomplete new_album message - ignoring')
+          return
+        }
+        
+        // Show notification about the new album with longer duration
+        notificationService.success(
+          `New album added: ${message.band_name} - ${message.album_name}`,
+          {
+            title: 'New Album Added!',
+            duration: 10000,
+            dismissible: true,
+            data: { albumId: message.album_id }
+          }
+        )
+        
+        try {
+          // Fetch the album details
+          await albumsStore.fetchAlbumDetails(message.album_id)
+          
+          // Reset page to 1 to ensure we can see the new album
+          albumsStore.setPage(1)
+          
+          // Set this album ID to be highlighted with animation
+          recentlyAddedAlbumId.value = message.album_id
+          
+          // Clear the highlight after animation completes
+          setTimeout(() => {
+            recentlyAddedAlbumId.value = null
+          }, 10000) // 10 seconds highlight
+        } catch (error) {
+          console.error('Error fetching new album details:', error)
+          notificationService.error(
+            `Failed to load new album: ${error.message}`,
+            { title: 'Error Loading Album' }
+          )
+        }
+      })
+      
+      // Listen for scraping finished messages
+      websocketService.addListener('scraping_finished', (message) => {
+        console.log('Scraping finished notification received:', message)
+        
+        // Skip if message is invalid
+        if (!message || typeof message !== 'object') {
+          console.warn('Received invalid scraping_finished message - ignoring')
+          return
+        }
+        
+        // Create event to notify components that scraping has finished
+        const scrapingFinishedEvent = new CustomEvent('scraping:finished', { 
+          detail: message 
+        })
+        document.dispatchEvent(scrapingFinishedEvent)
+        
+        // Get album count from stats
+        const albumsAdded = message.stats?.albums_added || 0
+        const reviewsAdded = message.stats?.reviews_added || 0
+        
+        // Create notification message with album count
+        let notificationMessage = ''
+        
+        if (albumsAdded > 0) {
+          notificationMessage = `✅ Scraping complete: ${albumsAdded} new album${albumsAdded !== 1 ? 's' : ''} added`
+          
+          if (reviewsAdded > 0) {
+            notificationMessage += ` and ${reviewsAdded} review${reviewsAdded !== 1 ? 's' : ''}`
+          }
+        } else {
+          notificationMessage = `Scraping complete: No new albums found`
+          
+          if (reviewsAdded > 0) {
+            notificationMessage += `, but ${reviewsAdded} new review${reviewsAdded !== 1 ? 's' : ''} added to existing albums`
+          }
+        }
+        
+        // Show notification about scraping completion
+        notificationService.success(
+          notificationMessage,
+          {
+            title: 'Scraping Finished',
+            duration: 10000,
+            dismissible: true
+          }
+        )
+      })
     })
     
     onUnmounted(() => {
@@ -100,6 +206,10 @@ export default {
       // Clean up listeners and connections
       if (notificationUnsubscribe) {
         notificationUnsubscribe()
+      }
+      
+      if (newAlbumUnsubscribe) {
+        newAlbumUnsubscribe()
       }
       
       // Stop ping interval
@@ -113,7 +223,8 @@ export default {
     })
 
     return {
-      currentYear
+      currentYear,
+      recentlyAddedAlbumId
     }
   }
 }

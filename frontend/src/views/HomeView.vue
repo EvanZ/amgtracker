@@ -28,9 +28,9 @@
             </div>
           </label>
         </div>
-        <button @click="startScraping" class="btn btn-primary" :disabled="isLoading">
-          <i class="fas fa-sync-alt" :class="{ 'fa-spin': isLoading }"></i>
-          {{ isLoading ? 'Scraping...' : 'Scrape New Reviews' }}
+        <button @click="startScraping" class="btn btn-primary" :disabled="isScrapingActive">
+          <i class="fas fa-sync-alt" :class="{ 'fa-spin': isScrapingActive }"></i>
+          {{ isScrapingActive ? 'Scraping in progress...' : 'Scrape New Reviews' }}
         </button>
       </div>
       
@@ -84,7 +84,8 @@
              class="card" 
              :class="{
                'card-cold': album.avg_rating && album.avg_rating <= 2.0,
-               'card-hot': album.avg_rating && album.avg_rating >= 4.0
+               'card-hot': album.avg_rating && album.avg_rating >= 4.0,
+               'card-new': $root.recentlyAddedAlbumId === album.id
              }">
           <router-link :to="`/albums/${album.id}`">
             <div class="card-image">
@@ -100,6 +101,7 @@
               >
                 <i class="fab fa-apple"></i>
               </a>
+              <div v-if="$root.recentlyAddedAlbumId === album.id" class="new-album-badge">NEW!</div>
             </div>
             <div class="card-content">
               <h3 class="card-title">{{ album.band_name }}</h3>
@@ -208,6 +210,7 @@ export default {
     const { fetchAlbums, nextPage, setFilters, clearFilters } = albumsStore
     
     const isLoading = ref(false)
+    const isScrapingActive = ref(false)
     const cutoffDate = ref(getDefaultDate())
     const enableAppleMusic = ref(true)
     const infiniteScrollTrigger = ref(null)
@@ -315,6 +318,8 @@ export default {
     // Start scraping
     const startScraping = async () => {
       isLoading.value = true
+      isScrapingActive.value = true
+      
       try {
         console.log("Starting scrape operation with cutoff date:", cutoffDate.value, "Apple Music:", enableAppleMusic.value)
         
@@ -334,16 +339,17 @@ export default {
         const data = await response.json()
         console.log("Direct fetch response data:", data)
         
-        // Show an alert to the user
+        // Show a notification that scraping has started
         alert(`Scraping started! Cutoff date: ${cutoffDate.value}, Apple Music: ${enableAppleMusic.value ? 'enabled' : 'disabled'}`)
         
-        // Fetch albums after a delay (to give the scraper time to work)
+        // Fetch albums after a delay (to show any immediately processed albums)
         setTimeout(() => {
-          console.log("Fetching albums after scrape...")
+          console.log("Fetching albums after scrape initial batch...")
           // Reset to page 1 to show newest albums
           albumsStore.setPage(1)
           fetchAlbums()
           isLoading.value = false
+          // Note: isScrapingActive stays true until we receive the finish notification
         }, 3000)
       } catch (error) {
         console.error('Error starting scraper:', error)
@@ -362,7 +368,20 @@ export default {
         }
         
         isLoading.value = false
+        isScrapingActive.value = false
       }
+    }
+    
+    // Handle scraping finished event
+    const handleScrapingFinished = (event) => {
+      console.log('Scraping finished event received:', event.detail)
+      
+      // Update UI state
+      isScrapingActive.value = false
+      
+      // Fetch latest albums to show the results
+      albumsStore.setPage(1)
+      fetchAlbums()
     }
     
     // Setup intersection observer for infinite scrolling
@@ -465,6 +484,9 @@ export default {
         nextTick(() => {
           setupInfiniteScroll() // Setup infinite scroll after data is loaded
         })
+        
+        // Listen for scraping finished event
+        document.addEventListener('scraping:finished', handleScrapingFinished)
       } catch (err) {
         console.error('Error loading initial data:', err)
       }
@@ -475,6 +497,9 @@ export default {
       if (observer.value) {
         observer.value.disconnect()
       }
+      
+      // Remove event listeners
+      document.removeEventListener('scraping:finished', handleScrapingFinished)
     })
     
     // Watch for Apple Music filter changes for debugging
@@ -542,7 +567,8 @@ export default {
       confirmDelete,
       cancelDelete,
       confirmDeleteAction,
-      enableAppleMusic
+      enableAppleMusic,
+      isScrapingActive
     }
   }
 }
@@ -1264,5 +1290,69 @@ export default {
   color: #dc3545;
   font-weight: bold;
   margin-top: 0.5rem;
+}
+
+.new-album-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background-color: #c20000;
+  color: white;
+  font-size: 0.75rem;
+  padding: 4px 8px;
+  font-weight: bold;
+  border-radius: 4px;
+  z-index: 2;
+  animation: pulse 2s infinite;
+}
+
+/* Animation for new albums */
+.card-new {
+  animation: highlight-new 5s ease;
+  position: relative;
+  z-index: 2;
+}
+
+@keyframes highlight-new {
+  0% {
+    box-shadow: 0 0 0px rgba(194, 0, 0, 0);
+    transform: scale(1);
+  }
+  10% {
+    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
+    transform: scale(1.03);
+  }
+  20% {
+    box-shadow: 0 0 20px rgba(194, 0, 0, 0.6);
+    transform: scale(1.02);
+  }
+  30% {
+    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
+    transform: scale(1.03);
+  }
+  40% {
+    box-shadow: 0 0 20px rgba(194, 0, 0, 0.6);
+    transform: scale(1.02);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
+    transform: scale(1.03);
+  }
+  100% {
+    box-shadow: 0 0 0px rgba(194, 0, 0, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 </style> 
