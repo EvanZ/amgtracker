@@ -510,31 +510,34 @@ export default {
 }
 
 .album-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--font-heading);
   font-size: 2.5rem;
+  font-weight: 700;
   margin-bottom: 0.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .band-name {
-  font-size: 1.5rem;
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin-bottom: 1.5rem;
   color: var(--light-text);
-  margin-bottom: 2rem;
+  letter-spacing: -0.01em;
 }
 
 .album-meta {
-  margin-top: 1.5rem;
+  margin-top: 1.25rem;
 }
 
 .meta-item {
+  margin-bottom: 1rem;
   display: flex;
   align-items: center;
-  margin-bottom: 0.75rem;
-}
-
-.meta-item i {
-  width: 1.5rem;
-  margin-right: 0.5rem;
-  color: var(--accent-color);
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--light-text);
 }
 
 .apple-music-link {
@@ -558,27 +561,51 @@ export default {
 }
 
 .tracklist {
-  margin-bottom: 2rem;
+  margin-top: 2rem;
 }
 
-.tracklist h3, .reviews h3 {
-  font-family: 'Cinzel', serif;
-  margin-bottom: 1rem;
-  border-bottom: 1px solid var(--border-color);
+.tracklist h3, .reviews h3, .apple-music-embed h3 {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 2rem 0 1.5rem;
   padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+  letter-spacing: -0.01em;
 }
 
 .tracklist ol {
-  padding-left: 2rem;
+  list-style-position: inside;
+  padding-left: 0;
 }
 
 .tracklist li {
-  margin-bottom: 0.5rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  font-size: 1rem;
+}
+
+.song-info {
+  display: flex;
+  align-items: center;
+}
+
+.track-number {
+  font-weight: 500;
+  margin-right: 0.5rem;
+  opacity: 0.8;
+  min-width: 2.5rem;
+}
+
+.song-title {
+  font-weight: normal;
 }
 
 .song-duration {
+  font-size: 0.85rem;
   color: var(--light-text);
   font-family: monospace;
 }
@@ -612,10 +639,10 @@ export default {
 }
 
 .review {
-  margin-bottom: 2rem;
+  margin-bottom: 2.5rem;
   padding: 1.5rem;
-  background-color: rgba(255, 255, 255, 0.05);
-  border-radius: 6px;
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
   border-left: 4px solid var(--accent-color);
 }
 
@@ -627,38 +654,45 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.5rem;
+  margin-bottom: 1rem;
 }
 
 .review-header h4 {
+  font-family: var(--font-sans);
+  font-size: 1.1rem;
+  font-weight: 600;
   margin: 0;
-  color: var(--text-color);
 }
 
-.review-rating {
-  font-size: 1.2rem;
-  font-weight: bold;
-  padding: 0.3rem 0.6rem;
-  background-color: var(--accent-color);
-  color: white;
-  border-radius: 4px;
-}
-
-.review-author, .review-date {
-  margin-bottom: 0.5rem;
-  color: var(--text-muted);
-  font-size: 0.9rem;
+.review-date {
   display: block;
-}
-
-.review-author {
-  color: var(--text-color);
-  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--light-text);
+  margin-bottom: 1.25rem;
+  font-style: italic;
 }
 
 .review-text {
+  font-family: var(--font-sans);
+  font-size: 1.05rem;
+  line-height: 1.8;
+  margin-bottom: 1.5rem;
+  color: var(--text-color);
+  letter-spacing: -0.01em;
+}
+
+.review-text-empty {
+  font-style: italic;
+  color: #999;
   margin-bottom: 1rem;
-  line-height: 1.6;
+}
+
+.review-rating {
+  background-color: var(--accent-color);
+  padding: 0.3rem 0.6rem;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 1.1rem;
 }
 
 .review-link {
@@ -670,12 +704,6 @@ export default {
 
 .review-link:hover {
   text-decoration: underline;
-}
-
-.review-text-empty {
-  font-style: italic;
-  color: var(--text-muted);
-  margin-bottom: 1rem;
 }
 
 @media (max-width: 768px) {
@@ -719,13 +747,6 @@ export default {
   padding: 1.5rem;
   background-color: var(--secondary-color);
   border-radius: 8px;
-}
-
-.apple-music-embed h3 {
-  font-family: 'Cinzel', serif;
-  margin-bottom: 1.2rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--border-color);
 }
 
 .embed-container {
@@ -889,5 +910,150 @@ export default {
   height: auto;
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+/* Typography-related styles */
+.album-content {
+  font-family: var(--font-sans);
+  line-height: var(--line-height-body);
+}
+
+.album-title {
+  font-family: var(--font-heading);
+  font-size: 2.5rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.band-name {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin-bottom: 1.5rem;
+  color: var(--light-text);
+  letter-spacing: -0.01em;
+}
+
+.reviews h3, .tracklist h3, .apple-music-embed h3 {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 2rem 0 1.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+  letter-spacing: -0.01em;
+}
+
+.review {
+  margin-bottom: 2.5rem;
+  padding: 1.5rem;
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
+  border-left: 4px solid var(--accent-color);
+}
+
+.review-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.review-header h4 {
+  font-family: var(--font-sans);
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.review-date {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--light-text);
+  margin-bottom: 1.25rem;
+  font-style: italic;
+}
+
+.review-text {
+  font-family: var(--font-sans);
+  font-size: 1.05rem;
+  line-height: 1.8;
+  margin-bottom: 1.5rem;
+  color: var(--text-color);
+  letter-spacing: -0.01em;
+}
+
+.review-text-empty {
+  font-style: italic;
+  color: #999;
+  margin-bottom: 1rem;
+}
+
+.review-rating {
+  background-color: var(--accent-color);
+  padding: 0.3rem 0.6rem;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+
+.meta-item {
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--light-text);
+}
+
+.album-meta {
+  margin-top: 1.25rem;
+}
+
+.tracklist {
+  margin-top: 2rem;
+}
+
+.tracklist ol {
+  list-style-position: inside;
+  padding-left: 0;
+}
+
+.tracklist li {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1rem;
+}
+
+.song-info {
+  display: flex;
+  align-items: center;
+}
+
+.track-number {
+  font-weight: 500;
+  margin-right: 0.5rem;
+  opacity: 0.8;
+  min-width: 2.5rem;
+}
+
+.song-title {
+  font-weight: normal;
+}
+
+.song-duration {
+  font-size: 0.85rem;
+  color: var(--light-text);
+  font-family: monospace;
+}
+
+.back-link {
+  font-weight: 500;
+  font-size: 0.95rem;
 }
 </style> 

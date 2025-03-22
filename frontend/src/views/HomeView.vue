@@ -643,17 +643,22 @@ export default {
 }
 
 .hero h1 {
-  font-family: 'Cinzel', serif;
-  font-size: 2.5rem;
-  margin-bottom: 1rem;
+  font-family: var(--font-heading);
+  font-size: 2.75rem;
+  margin-bottom: 1.25rem;
   text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .hero p {
-  font-size: 1.2rem;
-  max-width: 600px;
-  margin: 0 auto 1.5rem;
+  font-size: 1.25rem;
+  max-width: 650px;
+  margin: 0 auto 1.75rem;
   color: var(--light-text);
+  font-weight: 400;
+  line-height: 1.6;
 }
 
 .score-safety-badge {
@@ -694,21 +699,21 @@ export default {
 }
 
 .days-count {
-  font-size: 3rem;
-  font-weight: bold;
+  font-size: 3.5rem;
+  font-weight: 700;
   line-height: 1;
-  font-family: 'Cinzel', serif;
+  font-family: var(--font-heading);
   text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
 }
 
 .badge-label {
-  font-size: 0.85rem;
-  font-weight: bold;
+  font-size: 0.9rem;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.05em;
   max-width: 150px;
   text-align: left;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .badge-details {
@@ -730,12 +735,12 @@ export default {
 }
 
 .album-info {
-  font-weight: bold;
+  font-weight: 600;
   margin-bottom: 0.25rem;
 }
 
 .rating-info {
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   opacity: 0.9;
   display: flex;
   align-items: center;
@@ -779,7 +784,8 @@ export default {
 .filter-group label {
   margin-right: 0.5rem;
   color: var(--light-text);
-  font-weight: bold;
+  font-weight: 500;
+  font-size: 0.95rem;
 }
 
 .filter-group select, 
@@ -798,7 +804,7 @@ export default {
 
 .date-filter label {
   margin-right: 0.5rem;
-  font-weight: bold;
+  font-weight: 500;
   color: var(--light-text);
 }
 
@@ -813,7 +819,8 @@ export default {
 .toggle-text {
   margin-right: 10px;
   color: var(--light-text);
-  font-weight: bold;
+  font-weight: 500;
+  font-size: 0.95rem;
 }
 
 .toggle-wrapper {
@@ -884,9 +891,10 @@ export default {
 
 .sort-info {
   text-align: center;
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
   color: var(--light-text);
   font-style: italic;
+  font-size: 0.95rem;
 }
 
 .loading-container {
@@ -983,7 +991,7 @@ export default {
   background-color: rgba(0, 0, 0, 0.8);
   color: white;
   font-size: 1.2rem;
-  font-weight: bold;
+  font-weight: 600;
   padding: 4px 8px;
   border-radius: 4px;
   z-index: 2;
@@ -994,14 +1002,18 @@ export default {
 }
 
 .card-title {
-  font-family: 'Cinzel', serif;
+  font-family: var(--font-heading);
   margin: 0 0 0.5rem;
   font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .album-name {
   color: var(--light-text);
   margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 500;
 }
 
 .infinite-scroll-trigger {
@@ -1071,7 +1083,7 @@ export default {
 }
 
 .rating {
-  font-weight: bold;
+  font-weight: 600;
   font-size: 1.2rem;
   color: var(--text-color);
 }
@@ -1090,21 +1102,21 @@ export default {
 }
 
 .about-section h2 {
-  font-family: 'Cinzel', serif;
+  font-family: var(--font-heading);
   margin-bottom: 1.5rem;
   text-align: center;
+  font-size: 2.25rem;
+  letter-spacing: -0.02em;
 }
 
 .about-section p, .about-section ul {
-  margin-bottom: 1rem;
-}
-
-.about-section ul {
-  padding-left: 1.5rem;
+  margin-bottom: 1.5rem;
+  line-height: var(--line-height-body);
 }
 
 .about-section li {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+  line-height: var(--line-height-body);
 }
 
 .pagination-debug {
@@ -1121,7 +1133,7 @@ export default {
 }
 
 .pagination-debug strong {
-  font-weight: bold;
+  font-weight: 600;
 }
 
 .end-message {
@@ -1141,7 +1153,7 @@ export default {
   border: 2px solid #ffffff;
   color: #ffffff;
   border-radius: 30px;
-  font-weight: bold;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1267,7 +1279,7 @@ export default {
 }
 
 .card-hot .rating {
-  font-weight: bold;
+  font-weight: 600;
   position: relative;
   display: inline-block;
   padding: 2px 8px;
@@ -1284,7 +1296,7 @@ export default {
 }
 
 .card-cold .rating {
-  font-weight: bold;
+  font-weight: 600;
   position: relative;
   display: inline-block;
   padding: 2px 8px;
@@ -1326,7 +1338,7 @@ export default {
   margin: 0;
 }
 
-/* Add these animation keyframes at the top of the style section */
+/* Animation keyframes */
 @keyframes fireFlicker {
   0% { box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7); }
   25% { box-shadow: 0 0 12px 3px rgba(255, 165, 0, 0.8); }
@@ -1424,6 +1436,11 @@ export default {
 .modal-content h3 {
   margin-top: 0;
   color: var(--accent-color);
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 1rem;
 }
 
 .modal-actions {
@@ -1444,7 +1461,7 @@ export default {
 
 .warning {
   color: #dc3545;
-  font-weight: bold;
+  font-weight: 600;
   margin-top: 0.5rem;
 }
 
@@ -1456,7 +1473,7 @@ export default {
   color: white;
   font-size: 0.75rem;
   padding: 4px 8px;
-  font-weight: bold;
+  font-weight: 600;
   border-radius: 4px;
   z-index: 2;
   animation: pulse 2s infinite;
