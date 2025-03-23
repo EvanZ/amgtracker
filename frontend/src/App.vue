@@ -1,13 +1,24 @@
 <template>
-  <div class="app">
-    <header>
-      <div class="logo">
-        <h1>AngryMetalGuy Tracker</h1>
+  <div class="app" :class="{ 'light-theme': theme === 'light' }">
+    <header class="app-header">
+      <router-link to="/" class="header-title">
+        Monthly Best Metal Albums
+      </router-link>
+      <div class="header-actions">
+        <router-link to="/" class="nav-link">
+          <font-awesome-icon icon="home" /> Home
+        </router-link>
+        <router-link to="/playlists" class="nav-link">
+          <font-awesome-icon icon="headphones" /> Playlists
+        </router-link>
+        <button 
+          class="theme-toggle" 
+          @click="toggleTheme" 
+          :title="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
+        >
+          <font-awesome-icon :icon="theme === 'dark' ? 'moon' : 'sun'" />
+        </button>
       </div>
-      <nav>
-        <router-link to="/">Home</router-link>
-        <router-link to="/playlists">Playlists</router-link>
-      </nav>
     </header>
     
     <main>
@@ -29,11 +40,37 @@ import { websocketService } from './services/websocket'
 import { notificationService } from './services/notification'
 import { useAlbumsStore } from './store/albums'
 import { onMounted, onUnmounted, computed, ref } from 'vue'
+import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
+import { library } from '@fortawesome/fontawesome-svg-core'
+import { 
+  faCalendarAlt, 
+  faMusic, 
+  faHeadphones, 
+  faPlayCircle,
+  faStar,
+  faChevronLeft,
+  faSun,
+  faMoon,
+  faHome
+} from '@fortawesome/free-solid-svg-icons'
+
+library.add(
+  faCalendarAlt, 
+  faMusic, 
+  faHeadphones, 
+  faPlayCircle, 
+  faStar, 
+  faChevronLeft,
+  faSun,
+  faMoon,
+  faHome
+)
 
 export default {
   name: 'App',
   components: {
-    NotificationContainer
+    NotificationContainer,
+    FontAwesomeIcon
   },
   setup() {
     // Compute current year for footer
@@ -44,6 +81,15 @@ export default {
     
     // Track recently added albums for highlight animation
     const recentlyAddedAlbumId = ref(null)
+    
+    // Theme state
+    const theme = ref(localStorage.getItem('theme') || 'dark')
+    
+    // Toggle theme function
+    const toggleTheme = () => {
+      theme.value = theme.value === 'dark' ? 'light' : 'dark'
+      localStorage.setItem('theme', theme.value)
+    }
     
     // WebSocket notification listeners
     let notificationUnsubscribe = null
@@ -60,6 +106,11 @@ export default {
       
       // Start ping interval to keep connection alive
       websocketService.startPingInterval()
+      
+      // Apply saved theme from localStorage if available
+      const savedTheme = localStorage.getItem('theme') || 'dark'
+      theme.value = savedTheme
+      console.log(`Initializing with theme: ${theme.value}`)
       
       // Listen for notification messages
       notificationUnsubscribe = websocketService.addListener('notification', (message) => {
@@ -231,7 +282,9 @@ export default {
 
     return {
       currentYear,
-      recentlyAddedAlbumId
+      recentlyAddedAlbumId,
+      theme,
+      toggleTheme
     }
   }
 }
@@ -243,6 +296,7 @@ export default {
   /* Typography */
   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
   --font-heading: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  --font-serif: Georgia, 'Times New Roman', Times, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   
   --line-height-body: 1.7;
@@ -260,7 +314,7 @@ export default {
   --text-4xl: 2.25rem;
   --text-5xl: 3rem;
   
-  /* Other vars */
+  /* Dark theme (default) */
   --accent-color: #e63946;
   --accent-color-hover: #c32934;
   --text-color: rgba(255, 255, 255, 0.9);
@@ -271,6 +325,74 @@ export default {
   --border-color: rgba(255, 255, 255, 0.1);
   --border-radius: 6px;
   --transition-time: 0.3s;
+  --secondary-color: rgba(30, 30, 30, 0.7);
+  --review-bg: rgba(0, 0, 0, 0.4);
+  --input-bg: rgba(30, 30, 30, 0.8);
+  --input-border: rgba(255, 255, 255, 0.2);
+  --input-text: rgba(255, 255, 255, 0.9);
+}
+
+/* Light theme variables */
+.light-theme {
+  --text-color: rgba(0, 0, 0, 0.85);
+  --text-muted: rgba(0, 0, 0, 0.65);
+  --light-text: rgba(0, 0, 0, 0.6);
+  --bg-color: #f8f9fa;
+  --card-bg: #ffffff;
+  --border-color: rgba(0, 0, 0, 0.12);
+  --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  /* Additional light theme specific overrides */
+  --secondary-color: #f0f0f0;
+  --review-bg: rgba(240, 240, 240, 0.8);
+  --header-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --input-bg: #ffffff;
+  --input-border: rgba(0, 0, 0, 0.2);
+  --input-text: rgba(0, 0, 0, 0.9);
+}
+
+/* Theme transition */
+html, body {
+  transition: background-color 0.5s ease;
+  background-color: var(--bg-color);
+  min-height: 100%;
+  height: 100%;
+}
+
+/* Ensure app container applies background color */
+.app {
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  min-height: 100vh;
+}
+
+/* Change header shadow for better light mode visibility */
+.light-theme header {
+  box-shadow: var(--header-shadow);
+}
+
+/* Update button styles for light mode */
+.light-theme .btn-secondary {
+  color: var(--text-color);
+  border-color: var(--text-muted);
+}
+
+/* Improve footer visibility in light mode */
+.light-theme footer {
+  color: var(--text-muted);
+}
+
+/* Ensure appropriate link color in light/dark mode */
+.light-theme a {
+  color: #d32f2f; /* Slightly darker red for better contrast on light bg */
+}
+
+/* Theme transition */
+.app, button, a, div, header, footer, main, section, article, 
+h1, h2, h3, h4, h5, h6, p, span, li, nav {
+  transition: background-color 0.5s ease,
+              color 0.3s ease,
+              border-color 0.3s ease,
+              box-shadow 0.3s ease;
 }
 
 * {
@@ -281,8 +403,6 @@ export default {
 
 body {
   font-family: var(--font-sans);
-  background-color: var(--bg-color);
-  color: var(--text-color);
   line-height: var(--line-height-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -338,7 +458,17 @@ header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  border-bottom: 1px solid var(--border-color);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
 }
 
 .logo h1 {
@@ -399,6 +529,39 @@ footer {
   color: var(--light-text);
 }
 
+/* Theme Toggle Button */
+.theme-toggle {
+  display: flex;
+  align-items: center;
+}
+
+.theme-toggle button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background-color: transparent;
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  padding: 0.5rem 1rem;
+  border-radius: var(--border-radius);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: all var(--transition-time) ease;
+}
+
+.theme-toggle button:hover {
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+  color: white;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+.theme-toggle i {
+  font-size: 1rem;
+}
+
 /* Page transitions */
 .page-enter-active,
 .page-leave-active {
@@ -420,9 +583,24 @@ footer {
     margin-bottom: 1rem;
   }
   
+  .header-right {
+    flex-direction: column;
+    width: 100%;
+    gap: 1rem;
+  }
+  
   nav {
     width: 100%;
     justify-content: center;
+  }
+  
+  .theme-toggle {
+    width: 100%;
+    justify-content: center;
+  }
+  
+  .toggle-text {
+    display: inline-block;
   }
   
   main {
@@ -467,5 +645,168 @@ footer {
 
 .notification .btn:active {
   transform: translateY(-2px);
+}
+
+.app-header {
+  background-color: var(--header-bg);
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.light-theme .app-header {
+  background-color: white;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.header-title {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text-color);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+}
+
+.light-theme .header-title {
+  color: rgba(0, 0, 0, 0.9);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.theme-toggle {
+  background: none;
+  border: none;
+  color: var(--text-color);
+  cursor: pointer;
+  font-size: 1.25rem;
+  padding: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--card-bg);
+  border-radius: var(--border-radius);
+  width: 40px;
+  height: 40px;
+  transition: all 0.2s ease;
+}
+
+.theme-toggle:hover {
+  background-color: var(--accent-color);
+  color: white;
+}
+
+.light-theme .theme-toggle {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.light-theme .theme-toggle:hover {
+  background-color: var(--accent-color);
+  color: white;
+}
+
+/* Light theme variables */
+.light-theme {
+  --bg-color: #f8f8f8;
+  --card-bg: white;
+  --header-bg: white;
+  --border-color: rgba(0, 0, 0, 0.1);
+  --text-color: rgba(0, 0, 0, 0.9);
+  --light-text: rgba(0, 0, 0, 0.7);
+  --input-bg: white;
+  --input-text: rgba(0, 0, 0, 0.9);
+  --input-border: rgba(0, 0, 0, 0.2);
+  --review-bg: rgba(245, 245, 245, 0.9);
+  --review-text-color-light: rgba(0, 0, 0, 0.85);
+}
+
+/* CSS Variables for the application */
+:root {
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  
+  /* Colors */
+  --bg-color: #121212;
+  --card-bg: #1e1e1e;
+  --header-bg: #1a1a1a;
+  --border-color: rgba(255, 255, 255, 0.1);
+  --text-color: rgba(255, 255, 255, 0.9);
+  --light-text: rgba(255, 255, 255, 0.6);
+  --accent-color: #e63946;
+  --accent-color-hover: #d32f2f;
+  
+  /* UI */
+  --border-radius: 8px;
+  --spacing-base: 1rem;
+  --input-bg: rgba(255, 255, 255, 0.05);
+  --input-text: rgba(255, 255, 255, 0.9);
+  --input-border: rgba(255, 255, 255, 0.1);
+  --review-text-color: rgba(255, 255, 255, 0.95);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  line-height: 1.6;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.app-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.main-content {
+  padding: 2rem 0;
+}
+
+/* Styling for the router links */
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  text-decoration: none;
+  border-radius: var(--border-radius);
+  font-weight: 500;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.nav-link:hover {
+  background-color: var(--accent-color);
+  color: white;
+}
+
+.light-theme .nav-link {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: rgba(0, 0, 0, 0.8);
+}
+
+.light-theme .nav-link:hover {
+  background-color: var(--accent-color);
+  color: white;
+}
+
+.nav-link svg {
+  margin-right: 0.5rem;
 }
 </style> 

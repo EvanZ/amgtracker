@@ -889,6 +889,15 @@ export default {
   transform: scale(1) !important;
 }
 
+/* Fix Apple icon visibility in light mode */
+.light-theme .apple-icon {
+  color: white !important;
+}
+
+.light-theme .toggle-label .toggle-input:checked ~ .toggle-container .toggle-switch .apple-icon {
+  color: var(--accent-color) !important;
+}
+
 .sort-info {
   text-align: center;
   margin-bottom: 1.25rem;
@@ -1049,8 +1058,8 @@ export default {
 .date-section {
   margin: 0.5rem 0;
   padding: 0.25rem 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .review-date, .release-date {
@@ -1060,19 +1069,29 @@ export default {
   display: block;
 }
 
+.light-theme .review-date,
+.light-theme .release-date {
+  color: rgba(0, 0, 0, 0.7);
+  font-weight: 500;
+}
+
 .review-date {
   color: #ffffff;
   font-weight: 500;
 }
 
-.review-date i, .release-date i {
-  margin-right: 0.25rem;
+.light-theme .review-date {
+  color: rgba(0, 0, 0, 0.85);
 }
 
 .genre {
   color: var(--light-text);
   font-size: 0.9rem;
   margin: 0.5rem 0;
+}
+
+.light-theme .genre {
+  color: rgba(0, 0, 0, 0.7);
 }
 
 .card-footer {
@@ -1088,10 +1107,19 @@ export default {
   color: var(--text-color);
 }
 
+.light-theme .rating {
+  color: rgba(0, 0, 0, 0.85);
+  font-weight: 700;
+}
+
 .review-source {
   font-size: 0.85rem;
   color: var(--light-text);
   font-style: italic;
+}
+
+.light-theme .review-source {
+  color: rgba(0, 0, 0, 0.6);
 }
 
 .about-section {
@@ -1169,23 +1197,74 @@ export default {
   font-size: 1.1rem;
 }
 
-@media (max-width: 768px) {
-  .hero h1 {
-    font-size: 1.8rem;
-  }
-  
-  .hero p {
-    font-size: 1rem;
-  }
-  
-  .scrape-section, .filters {
-    flex-direction: column;
-  }
-  
-  .filter-group {
-    width: 100%;
-    margin-bottom: 0.5rem;
-  }
+.light-theme .hero {
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.light-theme .band-name,
+.light-theme .date-added {
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.light-theme .score-safety-badge {
+  box-shadow: 0 4px 12px rgba(230, 57, 70, 0.2);
+}
+
+.light-theme .filter-group label {
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.light-theme .sort-info {
+  color: rgba(0, 0, 0, 0.65);
+  font-weight: 500;
+}
+
+.light-theme .date-input {
+  background-color: white;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  color: rgba(0, 0, 0, 0.9);
+}
+
+.light-theme .toggle-text {
+  color: rgba(0, 0, 0, 0.75);
+}
+
+.light-theme .year-filter {
+  background-color: #f5f5f5;
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.light-theme .card-new {
+  animation: highlight-new-light 5s ease;
+}
+
+@keyframes highlight-new-light {
+  0%, 20% { box-shadow: 0 0 0 2px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.1); }
+  40% { box-shadow: 0 0 0 0 #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.07); }
+  60% { box-shadow: 0 0 0 2px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.1); }
+  80% { box-shadow: 0 0 0 0 #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.07); }
+  100% { box-shadow: 0 0 0 0 transparent, 0 4px 12px rgba(0, 0, 0, 0.07); }
+}
+
+.date-input, .filter-select {
+  padding: 0.6rem 1rem;
+  border-radius: var(--border-radius);
+  border: 1px solid var(--input-border);
+  background-color: var(--input-bg);
+  color: var(--input-text);
+  font-size: 0.95rem;
+  font-family: var(--font-sans);
+  width: 100%;
+}
+
+.filter-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 1em;
 }
 
 /* Ice effect for cold-rated albums (rating <= 2.0) */
@@ -1336,6 +1415,16 @@ export default {
 
 .apple-music-badge i {
   margin: 0;
+  color: white !important;
+}
+
+/* Add specific light theme styling to ensure Apple Music badge remains visible */
+.light-theme .apple-music-badge {
+  background-color: var(--accent-color);
+}
+
+.light-theme .apple-music-badge:hover {
+  background-color: var(--accent-color-hover);
 }
 
 /* Animation keyframes */
@@ -1527,5 +1616,26 @@ export default {
   100% {
     transform: scale(1);
   }
+}
+
+.light-theme .year-filter, 
+.light-theme select,
+.light-theme .filter-select {
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.filter-group select,
+.date-input, 
+.filter-select {
+  padding: 0.6rem 1rem;
+  border-radius: var(--border-radius);
+  border: 1px solid var(--input-border);
+  background-color: var(--input-bg);
+  color: var(--input-text);
+  font-size: 0.95rem;
+  font-family: var(--font-sans);
+  width: 100%;
 }
 </style> 

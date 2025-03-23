@@ -472,7 +472,7 @@ export default {
 .loading, .error, .not-found {
   text-align: center;
   padding: 2rem;
-  background-color: var(--secondary-color);
+  background-color: var(--secondary-color, rgba(0, 0, 0, 0.2));
   border-radius: 8px;
   margin-bottom: 2rem;
 }
@@ -639,81 +639,176 @@ export default {
 }
 
 .review {
-  margin-bottom: 2.5rem;
-  padding: 1.5rem;
-  background-color: rgba(0, 0, 0, 0.2);
-  border-radius: 8px;
-  border-left: 4px solid var(--accent-color);
+  background: rgba(0, 0, 0, 0.4);
+  padding: 1.25rem;
+  border-radius: var(--border-radius);
+  margin-bottom: 2rem;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
 }
 
-.review:last-child {
-  margin-bottom: 0;
-}
-
-.review-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-
-.review-header h4 {
-  font-family: var(--font-sans);
-  font-size: 1.1rem;
-  font-weight: 600;
-  margin: 0;
-}
-
-.review-date {
-  display: block;
-  font-size: 0.9rem;
-  color: var(--light-text);
-  margin-bottom: 1.25rem;
-  font-style: italic;
+.light-theme .review {
+  background: var(--review-bg, rgba(240, 240, 240, 0.8));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(0, 0, 0, 0.1);
 }
 
 .review-text {
-  font-family: var(--font-sans);
-  font-size: 1.05rem;
-  line-height: 1.8;
-  margin-bottom: 1.5rem;
-  color: var(--text-color);
-  letter-spacing: -0.01em;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.7;
+  letter-spacing: 0.01em;
+  margin: 1.5rem 0;
+  color: var(--review-text-color, rgba(255, 255, 255, 0.95));
 }
 
-.review-text-empty {
-  font-style: italic;
-  color: #999;
+.light-theme .review-text {
+  color: var(--review-text-color-light, rgba(0, 0, 0, 0.85));
+}
+
+.review-date {
+  font-size: 0.9rem;
+  color: var(--light-text);
+  margin-bottom: 0.5rem;
+  display: block;
+}
+
+.light-theme .review-date {
+  color: rgba(0, 0, 0, 0.7);
+  font-weight: 500;
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--light-text);
+}
+
+.light-theme .meta-item {
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.song-duration {
+  color: var(--light-text);
+}
+
+.light-theme .song-duration {
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.meta-label {
+  font-weight: 500;
+  margin-right: 0.5rem;
+  min-width: 100px;
+  color: var(--light-text);
+}
+
+.light-theme .meta-label {
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.track-number {
+  color: var(--light-text);
+  margin-right: 0.75rem;
+  width: 30px;
+  text-align: right;
+}
+
+.light-theme .track-number {
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.track-title {
+  font-weight: 500;
+  margin-right: 0.5rem;
+  flex-grow: 1;
+}
+
+.light-theme .track-title {
+  color: rgba(0, 0, 0, 0.9);
+}
+
+.album-title {
+  font-family: var(--font-heading);
+  font-size: 2.5rem;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+  line-height: 1.2;
+  color: var(--text-color);
+}
+
+.light-theme .album-title {
+  color: rgba(0, 0, 0, 0.9);
+}
+
+.band-name {
+  font-size: 1.75rem;
   margin-bottom: 1rem;
+  color: var(--light-text);
 }
 
-.review-rating {
-  background-color: var(--accent-color);
-  padding: 0.3rem 0.6rem;
-  border-radius: 4px;
+.light-theme .band-name {
+  color: rgba(0, 0, 0, 0.8);
+}
+
+.album-metadata, .tracklist-header {
+  margin: 2rem 0 1rem;
+  padding-bottom: 0.5rem;
   font-weight: 600;
-  font-size: 1.1rem;
-}
-
-.review-link {
-  display: inline-block;
+  border-bottom: 1px solid var(--border-color);
   color: var(--text-color);
-  text-decoration: none;
-  font-weight: bold;
 }
 
-.review-link:hover {
-  text-decoration: underline;
+.light-theme .album-metadata, 
+.light-theme .tracklist-header {
+  color: rgba(0, 0, 0, 0.9);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-@media (max-width: 768px) {
-  .album-title {
-    font-size: 1.8rem;
-  }
-  
-  .band-name {
-    font-size: 1.2rem;
-  }
+.play-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  background-color: var(--accent-color);
+  color: white;
+  border-radius: var(--border-radius);
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  margin-top: 1rem;
+}
+
+.play-button:hover {
+  background-color: var(--accent-color-hover, #d32f2f);
+}
+
+.light-theme .card {
+  background-color: white;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.light-theme .back-button {
+  background-color: rgba(0, 0, 0, 0.05);
+  color: rgba(0, 0, 0, 0.7);
+}
+
+.light-theme .back-button:hover {
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+.light-theme .rating-badge {
+  background-color: var(--accent-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.light-theme .error-message {
+  background-color: rgba(255, 0, 0, 0.1);
+  color: #d32f2f;
+  border: 1px solid rgba(211, 47, 47, 0.3);
 }
 
 .genres-container {
@@ -949,9 +1044,10 @@ export default {
 .review {
   margin-bottom: 2.5rem;
   padding: 1.5rem;
-  background-color: rgba(0, 0, 0, 0.2);
+  background-color: rgba(0, 0, 0, 0.4);
   border-radius: 8px;
   border-left: 4px solid var(--accent-color);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
 .review-header {
@@ -977,12 +1073,12 @@ export default {
 }
 
 .review-text {
-  font-family: var(--font-sans);
-  font-size: 1.05rem;
-  line-height: 1.8;
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.7;
   margin-bottom: 1.5rem;
   color: var(--text-color);
-  letter-spacing: -0.01em;
+  letter-spacing: 0.01em;
 }
 
 .review-text-empty {
