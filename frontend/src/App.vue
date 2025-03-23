@@ -262,6 +262,7 @@ export default {
   
   /* Other vars */
   --accent-color: #e63946;
+  --accent-color-hover: #c32934;
   --text-color: rgba(255, 255, 255, 0.9);
   --text-muted: rgba(255, 255, 255, 0.7);
   --light-text: rgba(255, 255, 255, 0.7);

@@ -55,8 +55,8 @@
           <h3>Connection Status</h3>
           <div class="info-item">
             <span class="label">API Status:</span>
-            <span class="value" :class="{'success': connectionInfo.status === 'success', 'error': connectionInfo.status === 'error'}">
-              {{ connectionInfo.status === 'success' ? 'Connected' : 'Error' }}
+            <span class="value" :class="{'success': connectionInfo.status === 'success', 'error': connectionInfo.status === 'error', 'warning': connectionInfo.status === 'warning'}">
+              {{ connectionInfo.status === 'success' ? 'Connected' : connectionInfo.status === 'warning' ? 'Connected with Issues' : 'Error' }}
             </span>
           </div>
           <div class="info-item">
@@ -66,6 +66,26 @@
           <div v-if="connectionInfo.detailed_error" class="error-details">
             <h4>Error Details</h4>
             <pre>{{ connectionInfo.detailed_error }}</pre>
+            
+            <div class="auth-guidance" v-if="connectionInfo.detailed_error && connectionInfo.detailed_error.includes('401')">
+              <h4>Authentication Issue Detected</h4>
+              <p>A 401 Unauthorized error indicates your Apple Music authentication tokens need to be refreshed.</p>
+              <div class="troubleshooting-steps">
+                <h5>Troubleshooting Steps:</h5>
+                <ol>
+                  <li>Ensure your Apple Music subscription is active</li>
+                  <li>Check that your developer token hasn't expired</li>
+                  <li>Verify that you've authorized the app with the correct permissions</li>
+                  <li>Contact the administrator to refresh the API tokens</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          
+          <div class="actions">
+            <button @click="loadPlaylists" class="btn btn-primary">
+              <i class="fas fa-sync-alt"></i> Retry Connection
+            </button>
           </div>
         </div>
       </div>
@@ -504,5 +524,64 @@ h1 {
   font-size: 0.85rem;
   color: #e0e0e0;
   white-space: pre-wrap;
+}
+
+.auth-guidance {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  background-color: rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  text-align: left;
+}
+
+.auth-guidance h4 {
+  color: var(--accent-color);
+  margin-bottom: 0.5rem;
+}
+
+.auth-guidance p {
+  margin-bottom: 1rem;
+}
+
+.troubleshooting-steps {
+  margin-top: 0.5rem;
+  padding-left: 1rem;
+}
+
+.troubleshooting-steps h5 {
+  color: var(--accent-color);
+  margin-bottom: 0.5rem;
+}
+
+.troubleshooting-steps ol {
+  margin: 0;
+  padding: 0;
+  list-style-type: decimal;
+}
+
+.troubleshooting-steps li {
+  margin-bottom: 0.5rem;
+}
+
+.actions {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+.actions button {
+  padding: 0.75rem 1.5rem;
+  background-color: var(--accent-color);
+  color: var(--primary-color);
+  border: none;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+.actions button:hover {
+  background-color: var(--accent-color-hover);
+  transform: translateY(-2px);
 }
 </style> 

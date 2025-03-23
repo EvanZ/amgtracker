@@ -367,6 +367,14 @@ async def test_apple_music_api():
                 else:
                     detailed_error = f"Storefront request failed: {storefront_response.status_code} - {storefront_response.text}"
                     logger.error(detailed_error)
+                    
+                    # Add more specific guidance for 401 errors with storefront
+                    if storefront_response.status_code == 401:
+                        detailed_error += "\n\nThis indicates an authentication issue with your Apple Music token. This could be because:\n" + \
+                            "1. Your Music-User-Token has expired\n" + \
+                            "2. The developer token needs to be refreshed\n" + \
+                            "3. The user hasn't authorized the app with correct permissions\n\n" + \
+                            "Try regenerating your tokens in the Apple Developer console and updating your .env file."
                 
                 # Try to get user's playlists
                 playlist_response = requests.get(
@@ -390,15 +398,33 @@ async def test_apple_music_api():
                     logger.error(playlist_error)
                     if not detailed_error:
                         detailed_error = playlist_error
+                    else:
+                        detailed_error += f"\n\nPlaylist request also failed: {playlist_response.status_code}"
+                    
+                    # Add more specific guidance for 401 errors with playlists
+                    if playlist_response.status_code == 401:
+                        detailed_error += "\n\nThis indicates an authentication issue with your Apple Music token. This could be because:\n" + \
+                            "1. Your Music-User-Token has expired\n" + \
+                            "2. The developer token needs to be refreshed\n" + \
+                            "3. The user hasn't authorized the app with sufficient permissions to access their library\n\n" + \
+                            "Try regenerating your tokens in the Apple Developer console and updating your .env file."
                 
             except Exception as e:
                 detailed_error = f"Error fetching user data: {str(e)}"
                 logger.error(detailed_error)
         
+        # Check if both requests failed and provide a status accordingly
+        status = "success"
+        message = "Apple Music API is properly configured and working."
+        
+        if detailed_error and not user_info["storefronts"] and len(user_info["playlists"]) == 0:
+            status = "warning"
+            message = "Apple Music API connection works but user data couldn't be accessed. Check error details."
+        
         return {
-            "status": "success",
+            "status": status,
             "connection": "ok",
-            "message": "Apple Music API is properly configured and working.",
+            "message": message,
             "dev_token_valid": apple_music_client.developer_token is not None,
             "user_token_valid": apple_music_client.user_token is not None,
             "playlists": user_info["playlists"],

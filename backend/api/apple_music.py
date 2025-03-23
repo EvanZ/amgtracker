@@ -76,12 +76,12 @@ class AppleMusicClient:
         try:
             # Prepare the token payload
             time_now = datetime.datetime.now()
-            expiration_time = time_now + datetime.timedelta(hours=12)
+            expiration_time = time_now + datetime.timedelta(hours=4)  # Reduced from 12 to 4 hours
             
             token_payload = {
                 'iss': self.team_id,  # Team ID
                 'iat': int(time_now.timestamp()),  # Issued at time
-                'exp': int(expiration_time.timestamp()),  # Expiration time (12 hours)
+                'exp': int(expiration_time.timestamp()),  # Expiration time (4 hours)
                 'sub': 'metal_albums_app',  # Your app bundle ID or any identifier
             }
             
@@ -99,6 +99,7 @@ class AppleMusicClient:
             )
             
             logger.debug("Developer token generated successfully")
+            logger.info(f"Token will expire in 4 hours at {expiration_time}")
             return token
             
         except Exception as e:
@@ -374,14 +375,17 @@ class AppleMusicClient:
                 'Authorization': f'Bearer {self.developer_token}'
             }
             
-            response = requests.get(
+            # Use the retry mechanism for the genres request
+            response, was_refreshed = self._make_request_with_retry(
                 'https://api.music.apple.com/v1/catalog/us/genres',
-                headers=headers
+                headers
             )
             
             if response.status_code != 200:
                 logger.error(f"API test failed: {response.status_code} - {response.text}")
                 return False, f"API error: {response.status_code}"
+            
+            refresh_message = " (token was refreshed)" if was_refreshed else ""
             
             # Test user-specific functionality if user token is available
             if self.user_token:
@@ -389,30 +393,32 @@ class AppleMusicClient:
                 headers['Music-User-Token'] = self.user_token
                 
                 # First try the library endpoint (more likely to work with less permissions)
-                response = requests.get(
+                response, user_token_refreshed = self._make_request_with_retry(
                     'https://api.music.apple.com/v1/me/library/recently-added',
-                    headers=headers
+                    headers
                 )
                 
                 if response.status_code == 200:
                     logger.info("User token test successful with library endpoint")
-                    return True, "Connection successful"
+                    if user_token_refreshed:
+                        refresh_message = " (tokens were refreshed)"
+                    return True, f"Connection successful{refresh_message}"
                 else:
                     # If that fails, try recommendations as a fallback
                     logger.warning(f"User token test with library endpoint failed: {response.status_code}")
                     logger.info("Trying recommendations endpoint...")
                     
-                    response = requests.get(
+                    response, rec_token_refreshed = self._make_request_with_retry(
                         'https://api.music.apple.com/v1/me/recommendations',
-                        headers=headers
+                        headers
                     )
                     
                     if response.status_code != 200:
                         logger.warning(f"User token test failed: {response.status_code} - {response.text}")
-                        return True, "API connection OK, but user token is invalid"
+                        return True, f"API connection OK{refresh_message}, but user token is invalid"
             
             logger.info("Apple Music API connection successful")
-            return True, "Connection successful"
+            return True, f"Connection successful{refresh_message}"
             
         except Exception as e:
             logger.error(f"Connection test error: {e}")
@@ -580,6 +586,72 @@ class AppleMusicClient:
         if url:
             return url.replace('{w}', str(width)).replace('{h}', str(height))
         return None
+
+    def refresh_tokens(self):
+        """
+        Refresh the developer token and reinitialize the client.
+        This can be called when 401 errors are encountered.
+        """
+        logger.info("Refreshing Apple Music tokens and reinitializing client")
+        try:
+            # Check if private key file exists
+            if not os.path.exists(self.private_key_path):
+                logger.error(f"Private key file not found at {self.private_key_path}")
+                return False
+            
+            # Read the private key
+            with open(self.private_key_path, 'r') as keyfile:
+                private_key = keyfile.read()
+            
+            # Generate fresh developer token
+            self.developer_token = self._generate_developer_token(private_key)
+            
+            # Reinitialize the client with new token
+            try:
+                self.client = applemusicpy.AppleMusic(
+                    secret_key=private_key,
+                    key_id=self.key_id,
+                    team_id=self.team_id
+                )
+                logger.info("Apple Music client reinitialized successfully with fresh token")
+                return True
+            except Exception as e:
+                logger.error(f"Failed to reinitialize AppleMusic client: {e}")
+                self.client = None
+                return False
+                
+        except Exception as e:
+            logger.error(f"Failed to refresh tokens: {e}")
+            return False
+    
+    def _make_request_with_retry(self, url, headers, max_retries=1):
+        """
+        Make a request to the Apple Music API with token refresh retry on 401.
+        
+        Returns:
+            tuple: (response object, was_refreshed boolean)
+        """
+        response = requests.get(url, headers=headers)
+        
+        # If we got a 401 and haven't exceeded retries, refresh token and try again
+        if response.status_code == 401 and max_retries > 0:
+            logger.warning(f"Received 401 response from Apple Music API, attempting token refresh")
+            
+            # Try to refresh tokens
+            if self.refresh_tokens():
+                # Update the Authorization header with new token
+                headers['Authorization'] = f'Bearer {self.developer_token}'
+                
+                # If we have a user token, update that too
+                if self.user_token and 'Music-User-Token' in headers:
+                    headers['Music-User-Token'] = self.user_token
+                
+                # Retry the request
+                logger.info("Retrying request with refreshed token")
+                response = requests.get(url, headers=headers)
+                return response, True
+        
+        return response, False
 
 # Create a client instance
 apple_music = AppleMusicClient() 
