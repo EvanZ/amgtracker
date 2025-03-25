@@ -2,14 +2,14 @@
   <div class="app" :class="{ 'light-theme': theme === 'light' }">
     <header class="app-header">
       <router-link to="/" class="header-title">
-        Monthly Best Metal Albums
+        AngryMetalGuy Tracker
       </router-link>
       <div class="header-actions">
         <router-link to="/" class="nav-link">
           <font-awesome-icon icon="home" /> Home
         </router-link>
         <router-link to="/playlists" class="nav-link">
-          <font-awesome-icon icon="headphones" /> Playlists
+          <font-awesome-icon :icon="['fab', 'apple']" /> Playlists
         </router-link>
         <button 
           class="theme-toggle" 
@@ -45,7 +45,6 @@ import { library } from '@fortawesome/fontawesome-svg-core'
 import { 
   faCalendarAlt, 
   faMusic, 
-  faHeadphones, 
   faPlayCircle,
   faStar,
   faChevronLeft,
@@ -53,17 +52,18 @@ import {
   faMoon,
   faHome
 } from '@fortawesome/free-solid-svg-icons'
+import { faApple } from '@fortawesome/free-brands-svg-icons'
 
 library.add(
   faCalendarAlt, 
   faMusic, 
-  faHeadphones, 
   faPlayCircle, 
   faStar, 
   faChevronLeft,
   faSun,
   faMoon,
-  faHome
+  faHome,
+  faApple
 )
 
 export default {
