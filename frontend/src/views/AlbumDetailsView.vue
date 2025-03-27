@@ -68,8 +68,19 @@
             
             <!-- Direct iframe rendering approach -->
             <div class="embed-container" ref="embedContainer"></div>
-            
-            
+          </div>
+          
+          <!-- YouTube Video Section -->
+          <div v-if="youtubeEmbedUrl" class="youtube-embed">
+            <h3>Watch on YouTube</h3>
+            <div class="video-container">
+              <iframe 
+                :src="youtubeEmbedUrl"
+                frameborder="0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen>
+              </iframe>
+            </div>
           </div>
           
           <div v-if="reviews && reviews.length > 0" class="reviews">
@@ -125,6 +136,7 @@ import { useRoute } from 'vue-router'
 import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
 import { format } from 'date-fns'
+import { getYoutubeEmbedUrl } from '../utils/youtube'
 
 export default {
   name: 'AlbumDetailsView',
@@ -144,6 +156,28 @@ export default {
     const album = computed(() => currentAlbum.value)
     const songs = computed(() => currentAlbum.value?.songs || [])
     const reviews = computed(() => currentAlbum.value?.reviews || [])
+    
+    // YouTube video embed URL
+    const youtubeEmbedUrl = ref(null)
+    
+    // Function to fetch YouTube video
+    const fetchYoutubeVideo = async () => {
+      if (!album.value?.band_name || !album.value?.album_name) return
+      
+      try {
+        const embedUrl = await getYoutubeEmbedUrl(album.value.band_name, album.value.album_name)
+        youtubeEmbedUrl.value = embedUrl
+      } catch (error) {
+        console.error('Error fetching YouTube video:', error)
+      }
+    }
+    
+    // Watch for album changes to fetch YouTube video
+    watch(() => album.value, (newValue) => {
+      if (newValue) {
+        fetchYoutubeVideo()
+      }
+    }, { immediate: true })
     
     const reviewSources = computed(() => {
       return [...new Set(reviews.value.map(review => review.source))]
@@ -462,7 +496,8 @@ export default {
       setManualAppleMusicId,
       embedContainer,
       insertEmbed,
-      reinsertEmbed
+      reinsertEmbed,
+      youtubeEmbedUrl
     }
   }
 }
@@ -838,10 +873,11 @@ export default {
 }
 
 .apple-music-embed {
-  margin: 2rem 0;
+  margin-top: 2rem;
   padding: 1.5rem;
-  background-color: var(--secondary-color);
+  background-color: rgba(0, 0, 0, 0.4);
   border-radius: 8px;
+  border-left: 4px solid #fa586a;
 }
 
 .embed-container {
@@ -1151,5 +1187,29 @@ export default {
 .back-link {
   font-weight: 500;
   font-size: 0.95rem;
+}
+
+.youtube-embed {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  background-color: rgba(0, 0, 0, 0.4);
+  border-radius: 8px;
+  border-left: 4px solid #ff0000;
+}
+
+.youtube-embed .video-container {
+  position: relative;
+  padding-bottom: 56.25%; /* 16:9 aspect ratio */
+  height: 0;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.youtube-embed .video-container iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
 </style> 
