@@ -21,7 +21,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')
 # Import modules from our project
 from src.db.database import db, Album as DBAlbum, Review as DBReview, Song as DBSong
 from src.db.models import Album, AlbumDetails, PaginatedAlbums, ReviewCreate, SongCreate
-from .apple_music import AppleMusicClient
+from .apple_music import AppleMusicClient, router as apple_music_router
 from .youtube import router as youtube_router
 
 # Create the Apple Music client
@@ -52,6 +52,9 @@ app.add_middleware(
 
 # Include the YouTube router
 app.include_router(youtube_router, prefix="/api/youtube", tags=["YouTube"])
+
+# Include the Apple Music router
+app.include_router(apple_music_router, prefix="/api/apple-music", tags=["Apple Music"])
 
 # Import and configure static files serving
 covers_path = os.path.join(os.path.dirname(__file__), "../../covers")

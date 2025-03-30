@@ -6,6 +6,9 @@ import requests
 from dotenv import load_dotenv
 import applemusicpy
 import datetime
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from typing import List, Optional, Dict, Any
 
 # Configure logging
 logging.basicConfig(
@@ -505,22 +508,79 @@ class AppleMusicClient:
             logger.error(f"Error creating/finding playlist: {e}")
             return None
 
-    def add_album_to_playlist(self, playlist_id, album_id):
-        """Add an album to a playlist."""
-        if not self.is_configured() or not self.user_token:
-            logger.warning("Cannot add to playlist: missing user token or not configured")
-            return False
+    def get_playlists(self):
+        """Get all playlists for the authenticated user."""
+        if not self.is_configured():
+            logger.warning("Cannot get playlists: Apple Music client not configured")
+            return []
         
         try:
-            logger.info(f"Adding album {album_id} to playlist {playlist_id}")
-            
-            # Get album tracks via direct API
             headers = {
                 'Authorization': f'Bearer {self.developer_token}',
                 'Music-User-Token': self.user_token
             }
             
-            # Get album tracks
+            response = requests.get(
+                'https://api.music.apple.com/v1/me/library/playlists',
+                headers=headers
+            )
+            
+            if response.status_code != 200:
+                logger.error(f"Error getting playlists: {response.status_code} - {response.text}")
+                return []
+            
+            data = response.json()
+            logger.info(f"Raw API response: {json.dumps(data)}")
+            
+            playlists = []
+            
+            if 'data' in data:
+                for playlist in data['data']:
+                    attributes = playlist.get('attributes', {})
+                    artwork = attributes.get('artwork', {})
+                    
+                    # Debug log each playlist structure
+                    logger.info(f"Processing playlist: {json.dumps(playlist)}")
+                    
+                    playlist_data = {
+                        'id': playlist.get('id'),
+                        'name': attributes.get('name', 'Unnamed Playlist'),
+                        'description': attributes.get('description', ''),
+                        'artwork_url': artwork.get('url') if artwork else None,
+                        'track_count': attributes.get('trackCount', 0)
+                    }
+                    playlists.append(playlist_data)
+            
+            # Debug the final playlist list
+            logger.info(f"Final playlists structure: {json.dumps(playlists)}")
+            
+            logger.info(f"Found {len(playlists)} playlists")
+            return playlists
+            
+        except Exception as e:
+            logger.error(f"Error getting playlists: {e}")
+            return []
+    
+    def add_album_to_playlist(self, playlist_id, album_id):
+        """Add an album to a playlist."""
+        if not self.is_configured():
+            logger.warning("Cannot add to playlist: Apple Music client not configured")
+            return False, "Client not configured"
+        
+        if not playlist_id or not album_id:
+            logger.warning("Missing playlist ID or album ID")
+            return False, "Missing playlist ID or album ID"
+        
+        try:
+            logger.info(f"Adding album {album_id} to playlist {playlist_id}")
+            
+            # First, get album tracks
+            headers = {
+                'Authorization': f'Bearer {self.developer_token}',
+                'Music-User-Token': self.user_token
+            }
+            
+            # Get album details to find tracks
             response = requests.get(
                 f'https://api.music.apple.com/v1/catalog/us/albums/{album_id}/tracks',
                 headers=headers
@@ -528,32 +588,29 @@ class AppleMusicClient:
             
             if response.status_code != 200:
                 logger.error(f"Error getting album tracks: {response.status_code} - {response.text}")
-                return False
+                return False, f"Failed to get album tracks: {response.status_code}"
             
             data = response.json()
+            track_ids = []
             
             # Extract track IDs
-            track_ids = []
             if 'data' in data:
                 for track in data['data']:
-                    track_ids.append(track['id'])
+                    track_ids.append({
+                        'id': track['id'],
+                        'type': 'songs'
+                    })
             
             if not track_ids:
                 logger.warning(f"No tracks found for album {album_id}")
-                return False
+                return False, "No tracks found for this album"
             
             # Add tracks to playlist
             logger.info(f"Adding {len(track_ids)} tracks to playlist {playlist_id}")
             
             # Prepare the request
             payload = {
-                'data': [
-                    {
-                        'id': track_id,
-                        'type': 'songs'
-                    }
-                    for track_id in track_ids
-                ]
+                'data': track_ids
             }
             
             # Add tracks to playlist
@@ -563,16 +620,16 @@ class AppleMusicClient:
                 json=payload
             )
             
-            if response.status_code not in [200, 201, 204]:
+            if response.status_code in [200, 201, 204]:
+                logger.info(f"Successfully added album {album_id} to playlist {playlist_id}")
+                return True, "Successfully added to playlist"
+            else:
                 logger.error(f"Error adding tracks to playlist: {response.status_code} - {response.text}")
-                return False
-            
-            logger.info(f"Successfully added tracks to playlist {playlist_id}")
-            return True
+                return False, f"Failed with status code: {response.status_code}"
             
         except Exception as e:
             logger.error(f"Error adding album to playlist: {e}")
-            return False
+            return False, str(e)
     
     def _get_artwork_url(self, artwork):
         """Get a properly formatted artwork URL."""
@@ -654,4 +711,48 @@ class AppleMusicClient:
         return response, False
 
 # Create a client instance
-apple_music = AppleMusicClient() 
+apple_music = AppleMusicClient()
+
+router = APIRouter()
+
+# Pydantic models
+class Playlist(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    artwork_url: Optional[str] = None
+    track_count: Optional[int] = 0
+
+class AddToPlaylistRequest(BaseModel):
+    playlist_id: str
+    album_id: str
+
+class AddToPlaylistResponse(BaseModel):
+    success: bool
+    message: str
+
+@router.get("/playlists", response_model=List[Dict])
+async def get_user_playlists():
+    """Get all playlists for the authenticated user."""
+    try:
+        playlists = apple_music.get_playlists()
+        if not playlists:
+            return []
+        return playlists
+    except Exception as e:
+        logger.error(f"Error in get_user_playlists endpoint: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/playlists/add", response_model=AddToPlaylistResponse)
+async def add_album_to_playlist(request: AddToPlaylistRequest):
+    """Add an album to a specified playlist."""
+    try:
+        success, message = apple_music.add_album_to_playlist(request.playlist_id, request.album_id)
+        
+        if success:
+            return AddToPlaylistResponse(success=True, message="Album added to playlist successfully")
+        else:
+            return AddToPlaylistResponse(success=False, message=message)
+    except Exception as e:
+        logger.error(f"Error in add_album_to_playlist endpoint: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) 
