@@ -508,59 +508,44 @@ class AppleMusicClient:
             logger.error(f"Error creating/finding playlist: {e}")
             return None
 
-    def get_playlists(self):
-        """Get all playlists for the authenticated user."""
-        if not self.is_configured():
-            logger.warning("Cannot get playlists: Apple Music client not configured")
-            return []
-        
+    def get_user_playlists(self):
+        """Get all playlists for the current user."""
         try:
-            headers = {
-                'Authorization': f'Bearer {self.developer_token}',
-                'Music-User-Token': self.user_token
-            }
-            
+            # Get the user's playlists
             response = requests.get(
                 'https://api.music.apple.com/v1/me/library/playlists',
-                headers=headers
+                headers={
+                    'Authorization': f'Bearer {self.developer_token}',
+                    'Music-User-Token': self.user_token
+                }
             )
-            
-            if response.status_code != 200:
-                logger.error(f"Error getting playlists: {response.status_code} - {response.text}")
-                return []
-            
+            response.raise_for_status()
             data = response.json()
-            logger.info(f"Raw API response: {json.dumps(data)}")
             
+            # Extract playlist data
             playlists = []
+            for playlist in data.get('data', []):
+                # Get the playlist attributes
+                attributes = playlist.get('attributes', {})
+                
+                # Create a simplified playlist object with just name and ID
+                playlist_data = {
+                    "id": playlist.get('id'),
+                    "name": attributes.get('name', ''),
+                    "description": attributes.get('description', '') or '',  # Ensure description is always a string
+                    "artwork_url": attributes.get('artwork', {}).get('url', '')
+                }
+                playlists.append(playlist_data)
             
-            if 'data' in data:
-                for playlist in data['data']:
-                    attributes = playlist.get('attributes', {})
-                    artwork = attributes.get('artwork', {})
-                    
-                    # Debug log each playlist structure
-                    logger.info(f"Processing playlist: {json.dumps(playlist)}")
-                    
-                    playlist_data = {
-                        'id': playlist.get('id'),
-                        'name': attributes.get('name', 'Unnamed Playlist'),
-                        'description': attributes.get('description', ''),
-                        'artwork_url': artwork.get('url') if artwork else None,
-                        'track_count': attributes.get('trackCount', 0)
-                    }
-                    playlists.append(playlist_data)
-            
-            # Debug the final playlist list
-            logger.info(f"Final playlists structure: {json.dumps(playlists)}")
-            
-            logger.info(f"Found {len(playlists)} playlists")
             return playlists
             
         except Exception as e:
-            logger.error(f"Error getting playlists: {e}")
-            return []
-    
+            logger.error(f"Error getting user playlists: {e}")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to get user playlists: {str(e)}"
+            )
+
     def add_album_to_playlist(self, playlist_id, album_id):
         """Add an album to a playlist."""
         if not self.is_configured():
@@ -574,55 +559,137 @@ class AppleMusicClient:
         try:
             logger.info(f"Adding album {album_id} to playlist {playlist_id}")
             
-            # First, get album tracks
             headers = {
                 'Authorization': f'Bearer {self.developer_token}',
                 'Music-User-Token': self.user_token
             }
             
-            # Get album details to find tracks
-            response = requests.get(
-                f'https://api.music.apple.com/v1/catalog/us/albums/{album_id}/tracks',
-                headers=headers
-            )
+            # Step 1: Get album details to find tracks
+            album_tracks_url = f'https://api.music.apple.com/v1/catalog/us/albums/{album_id}'
+            logger.info(f"Fetching album details from: {album_tracks_url}")
+            
+            response = requests.get(album_tracks_url, headers=headers)
             
             if response.status_code != 200:
-                logger.error(f"Error getting album tracks: {response.status_code} - {response.text}")
-                return False, f"Failed to get album tracks: {response.status_code}"
+                logger.error(f"Error getting album: {response.status_code} - {response.text}")
+                return False, f"Failed to get album: {response.status_code}"
             
-            data = response.json()
-            track_ids = []
+            album_data = response.json()
             
-            # Extract track IDs
-            if 'data' in data:
-                for track in data['data']:
-                    track_ids.append({
-                        'id': track['id'],
-                        'type': 'songs'
-                    })
+            # Get album tracks
+            if 'data' not in album_data or not album_data['data']:
+                logger.error("Album data not found in API response")
+                return False, "Album data not found"
             
-            if not track_ids:
-                logger.warning(f"No tracks found for album {album_id}")
+            # Get the tracks relationship
+            album_obj = album_data['data'][0]
+            if 'relationships' not in album_obj or 'tracks' not in album_obj['relationships']:
+                logger.error("Tracks relationship not found in album data")
+                return False, "Tracks not found for this album"
+            
+            album_tracks = album_obj['relationships']['tracks']['data']
+            if not album_tracks:
+                logger.error("No tracks found in album data")
                 return False, "No tracks found for this album"
             
-            # Add tracks to playlist
+            # Extract track IDs and prepare for API
+            track_ids = []
+            catalog_ids = set()  # For checking duplicates
+            for track in album_tracks:
+                track_id = track['id']
+                track_ids.append({
+                    'id': track_id,
+                    'type': 'songs'
+                })
+                catalog_ids.add(track_id)
+            
+            logger.info(f"Found {len(track_ids)} tracks in album")
+            
+            # Step 2: Check if any tracks from the album are already in the playlist
+            duplicate_track_ids = []
+            
+            # Fetch playlist tracks
+            playlist_url = f'https://api.music.apple.com/v1/me/library/playlists/{playlist_id}?include=tracks'
+            logger.info(f"Fetching playlist tracks from: {playlist_url}")
+            
+            playlist_response = requests.get(playlist_url, headers=headers)
+            
+            if playlist_response.status_code == 200:
+                playlist_data = playlist_response.json()
+                
+                # Check if we have playlist data and tracks
+                if 'data' in playlist_data and playlist_data['data']:
+                    playlist_obj = playlist_data['data'][0]
+                    
+                    if 'relationships' in playlist_obj and 'tracks' in playlist_obj['relationships']:
+                        playlist_tracks = playlist_obj['relationships']['tracks']['data']
+                        
+                        # Log some of the playlist tracks for debugging
+                        if playlist_tracks:
+                            logger.info(f"First playlist track: {playlist_tracks[0]}")
+                        
+                        # Set of catalog IDs in the playlist for quick lookup
+                        playlist_catalog_ids = set()
+                        
+                        # Extract catalog IDs from playlist tracks
+                        for track in playlist_tracks:
+                            # Get catalog ID (either directly or from relationships)
+                            track_catalog_id = None
+                            
+                            # Check if we have a direct catalog ID
+                            if 'attributes' in track and 'playParams' in track['attributes']:
+                                play_params = track['attributes']['playParams']
+                                if 'catalogId' in play_params:
+                                    track_catalog_id = play_params['catalogId']
+                            
+                            # If we have the ID, check for duplicates
+                            if track_catalog_id:
+                                playlist_catalog_ids.add(track_catalog_id)
+                        
+                        logger.info(f"Found {len(playlist_catalog_ids)} catalog IDs in playlist")
+                        
+                        # Check for duplicates
+                        for catalog_id in catalog_ids:
+                            if catalog_id in playlist_catalog_ids:
+                                duplicate_track_ids.append(catalog_id)
+                                logger.info(f"Found duplicate track: {catalog_id}")
+            
+            # If all tracks are duplicates, don't proceed
+            if len(duplicate_track_ids) == len(track_ids):
+                logger.warning("All tracks from this album are already in the playlist")
+                return False, "All tracks from this album are already in the playlist"
+            
+            # If some tracks are duplicates, filter them out
+            if duplicate_track_ids:
+                # Create a new list without duplicates
+                unique_track_ids = []
+                for track in track_ids:
+                    if track['id'] not in duplicate_track_ids:
+                        unique_track_ids.append(track)
+                
+                track_ids = unique_track_ids
+                logger.info(f"Filtered out {len(duplicate_track_ids)} duplicate tracks, adding {len(track_ids)} new tracks")
+            
+            # If we have no tracks left to add after filtering duplicates
+            if not track_ids:
+                return False, "All tracks from this album are already in the playlist"
+            
+            # Step 3: Add tracks to playlist
             logger.info(f"Adding {len(track_ids)} tracks to playlist {playlist_id}")
             
-            # Prepare the request
-            payload = {
-                'data': track_ids
-            }
+            payload = {'data': track_ids}
+            add_tracks_url = f'https://api.music.apple.com/v1/me/library/playlists/{playlist_id}/tracks'
             
-            # Add tracks to playlist
-            response = requests.post(
-                f'https://api.music.apple.com/v1/me/library/playlists/{playlist_id}/tracks',
-                headers=headers,
-                json=payload
-            )
+            response = requests.post(add_tracks_url, headers=headers, json=payload)
             
             if response.status_code in [200, 201, 204]:
-                logger.info(f"Successfully added album {album_id} to playlist {playlist_id}")
-                return True, "Successfully added to playlist"
+                if duplicate_track_ids:
+                    msg = f"Added {len(track_ids)} new tracks. {len(duplicate_track_ids)} tracks were already in the playlist."
+                else:
+                    msg = f"Successfully added all {len(track_ids)} tracks to playlist"
+                
+                logger.info(msg)
+                return True, msg
             else:
                 logger.error(f"Error adding tracks to playlist: {response.status_code} - {response.text}")
                 return False, f"Failed with status code: {response.status_code}"
@@ -731,14 +798,27 @@ class AddToPlaylistResponse(BaseModel):
     success: bool
     message: str
 
-@router.get("/playlists", response_model=List[Dict])
+@router.get("/playlists")
 async def get_user_playlists():
     """Get all playlists for the authenticated user."""
     try:
-        playlists = apple_music.get_playlists()
+        playlists = apple_music.get_user_playlists()
         if not playlists:
             return []
-        return playlists
+            
+        # Process playlists to ensure consistent structure
+        formatted_playlists = []
+        for playlist in playlists:
+            # Ensure all fields have the correct types
+            formatted_playlists.append({
+                'id': playlist.get('id'),
+                'name': str(playlist.get('name', '')),
+                'description': str(playlist.get('description', '')),
+                'artwork_url': playlist.get('artwork_url'),
+                'track_count': int(playlist.get('track_count', 0))
+            })
+        
+        return formatted_playlists
     except Exception as e:
         logger.error(f"Error in get_user_playlists endpoint: {e}")
         raise HTTPException(status_code=500, detail=str(e))

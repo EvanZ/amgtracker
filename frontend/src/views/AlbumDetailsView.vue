@@ -71,32 +71,24 @@
             
             <!-- Add to Playlist Section -->
             <div class="playlist-section">
-              <h4>Add to Playlist</h4>
+              <h3>Add to Playlist</h3>
               <div class="playlist-controls">
-                <select 
-                  v-model="selectedPlaylistId" 
-                  class="playlist-select"
-                  :disabled="isAddingToPlaylist"
-                >
+                <select v-model="selectedPlaylistId" class="playlist-select">
                   <option value="">Select a playlist</option>
-                  <option 
-                    v-for="playlist in playlists" 
-                    :key="playlist.id" 
-                    :value="playlist.id"
-                  >
-                    {{ playlist.name }} ({{ playlist.track_count }} tracks)
+                  <option v-for="playlist in playlists" :key="playlist.id" :value="playlist.id">
+                    {{ playlist.name }}
                   </option>
                 </select>
                 <button 
-                  @click="handleAddToPlaylist"
-                  class="add-to-playlist-btn"
+                  @click="handleAddToPlaylist" 
                   :disabled="!selectedPlaylistId || isAddingToPlaylist"
+                  class="add-to-playlist-btn"
                 >
                   {{ isAddingToPlaylist ? 'Adding...' : 'Add to Playlist' }}
                 </button>
               </div>
-              <p v-if="playlistSuccess" class="success-message">{{ playlistSuccess }}</p>
               <p v-if="playlistError" class="error-message">{{ playlistError }}</p>
+              <p v-if="playlistSuccess" class="success-message">{{ playlistSuccess }}</p>
             </div>
           </div>
           
@@ -448,7 +440,7 @@ export default {
         const response = await addAlbumToPlaylist(selectedPlaylistId.value, album.value.apple_music_id)
         
         if (response.success) {
-          playlistSuccess.value = 'Album added to playlist successfully!'
+          playlistSuccess.value = response.message
           selectedPlaylistId.value = '' // Reset selection
           
           // Refresh playlist list to update track counts
