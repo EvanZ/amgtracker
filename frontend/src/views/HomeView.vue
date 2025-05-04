@@ -64,6 +64,18 @@
           </select>
         </div>
         
+        <div class="filter-group">
+          <label for="min_rating">Rating</label>
+          <select id="min_rating" v-model="filters.min_rating" @change="applyFilters">
+            <option :value="null">All Ratings</option>
+            <option :value="4.5">4.5+</option>
+            <option :value="4.0">4.0+</option>
+            <option :value="3.5">3.5+</option>
+            <option :value="3.0">3.0+</option>
+            <option :value="2.5">2.5+</option>
+          </select>
+        </div>
+        
         <div class="filter-group apple-music-filter">
           <label class="toggle-label">
             <span class="toggle-text">Apple Music Only</span>

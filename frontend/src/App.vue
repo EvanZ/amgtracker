@@ -8,9 +8,6 @@
         <router-link to="/" class="nav-link">
           <font-awesome-icon icon="home" /> Home
         </router-link>
-        <router-link to="/playlists" class="nav-link">
-          <font-awesome-icon :icon="['fab', 'apple']" /> Playlists
-        </router-link>
         <button 
           class="theme-toggle" 
           @click="toggleTheme" 

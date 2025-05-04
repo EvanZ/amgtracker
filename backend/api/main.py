@@ -21,8 +21,8 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')
 # Import modules from our project
 from src.db.database import db, Album as DBAlbum, Review as DBReview, Song as DBSong
 from src.db.models import Album, AlbumDetails, PaginatedAlbums, ReviewCreate, SongCreate
-from .apple_music import AppleMusicClient, router as apple_music_router
-from .youtube import router as youtube_router
+from backend.api.apple_music import AppleMusicClient, router as apple_music_router
+from backend.api.youtube import router as youtube_router
 
 # Create the Apple Music client
 apple_music_client = AppleMusicClient()
@@ -153,7 +153,8 @@ async def get_albums(
     genre: Optional[str] = Query(None, description="Filter by genre"),
     year: Optional[int] = Query(None, description="Filter by release year"),
     review_source: Optional[str] = Query(None, description="Filter by review source"),
-    hasAppleMusic: Optional[str] = Query(None, description="Filter albums with Apple Music entries")
+    hasAppleMusic: Optional[str] = Query(None, description="Filter albums with Apple Music entries"),
+    min_rating: Optional[float] = Query(None, description="Filter albums with minimum rating")
 ):
     """Get paginated list of albums with optional filtering."""
     try:
@@ -163,11 +164,16 @@ async def get_albums(
             has_apple_music = hasAppleMusic.lower() == 'true'
             logger.info(f"Filtering for albums with Apple Music: {has_apple_music}")
         
+        # Log if min_rating filter is applied
+        if min_rating is not None:
+            logger.info(f"Filtering for albums with minimum rating: {min_rating}")
+        
         offset = (page - 1) * size
         
         # Get total count for pagination
         try:
-            total = db.count_albums(genre=genre, year=year, review_source=review_source, has_apple_music=has_apple_music)
+            total = db.count_albums(genre=genre, year=year, review_source=review_source, 
+                                   has_apple_music=has_apple_music, min_rating=min_rating)
             logger.info(f"Count successful: {total} albums found")
         except Exception as count_error:
             logger.error(f"Error counting albums: {str(count_error)}")
@@ -175,7 +181,9 @@ async def get_albums(
         
         # Get albums for current page
         try:
-            albums = db.get_albums(limit=size, offset=offset, genre=genre, year=year, review_source=review_source, has_apple_music=has_apple_music)
+            albums = db.get_albums(limit=size, offset=offset, genre=genre, year=year, 
+                                  review_source=review_source, has_apple_music=has_apple_music,
+                                  min_rating=min_rating)
             logger.info(f"Retrieved {len(albums)} albums")
         except Exception as get_error:
             logger.error(f"Error getting albums: {str(get_error)}")
@@ -352,7 +360,7 @@ async def test_apple_music_api():
             }
         
         # Get user information
-        user_info = {"storefronts": None, "playlists": []}
+        user_info = {"storefronts": None}
         detailed_error = None
         
         if apple_music_client.user_token:
@@ -383,48 +391,15 @@ async def test_apple_music_api():
                             "3. The user hasn't authorized the app with correct permissions\n\n" + \
                             "Try regenerating your tokens in the Apple Developer console and updating your .env file."
                 
-                # Try to get user's playlists
-                playlist_response = requests.get(
-                    'https://api.music.apple.com/v1/me/library/playlists',
-                    headers=headers
-                )
-                
-                if playlist_response.status_code == 200:
-                    playlist_data = playlist_response.json()
-                    if 'data' in playlist_data:
-                        for playlist in playlist_data['data']:
-                            user_info["playlists"].append({
-                                'id': playlist['id'],
-                                'name': playlist['attributes'].get('name', 'Unnamed Playlist'),
-                                'tracks': playlist['attributes'].get('trackCount', 0),
-                                'last_modified': playlist['attributes'].get('lastModifiedDate'),
-                                'raw_data': playlist  # Include the raw data for inspection
-                            })
-                else:
-                    playlist_error = f"Playlist request failed: {playlist_response.status_code} - {playlist_response.text}"
-                    logger.error(playlist_error)
-                    if not detailed_error:
-                        detailed_error = playlist_error
-                    else:
-                        detailed_error += f"\n\nPlaylist request also failed: {playlist_response.status_code}"
-                    
-                    # Add more specific guidance for 401 errors with playlists
-                    if playlist_response.status_code == 401:
-                        detailed_error += "\n\nThis indicates an authentication issue with your Apple Music token. This could be because:\n" + \
-                            "1. Your Music-User-Token has expired\n" + \
-                            "2. The developer token needs to be refreshed\n" + \
-                            "3. The user hasn't authorized the app with sufficient permissions to access their library\n\n" + \
-                            "Try regenerating your tokens in the Apple Developer console and updating your .env file."
-                
             except Exception as e:
                 detailed_error = f"Error fetching user data: {str(e)}"
                 logger.error(detailed_error)
         
-        # Check if both requests failed and provide a status accordingly
+        # Check if request failed and provide a status accordingly
         status = "success"
         message = "Apple Music API is properly configured and working."
         
-        if detailed_error and not user_info["storefronts"] and len(user_info["playlists"]) == 0:
+        if detailed_error and not user_info["storefronts"]:
             status = "warning"
             message = "Apple Music API connection works but user data couldn't be accessed. Check error details."
         
@@ -434,7 +409,6 @@ async def test_apple_music_api():
             "message": message,
             "dev_token_valid": apple_music_client.developer_token is not None,
             "user_token_valid": apple_music_client.user_token is not None,
-            "playlists": user_info["playlists"],
             "user_info": user_info,
             "detailed_error": detailed_error
         }
@@ -444,54 +418,32 @@ async def test_apple_music_api():
 
 @app.get("/apple-music/status", tags=["Apple Music"])
 async def apple_music_status():
-    """Get Apple Music integration status."""
+    """Get the status of the Apple Music API connection."""
     try:
-        configured = apple_music_client.is_configured()
-        message = "Apple Music API is properly configured." if configured else "Apple Music API is not properly configured. Check your credentials in .env file."
-        
-        return {
-            "configured": configured,
-            "message": message,
-            "dev_token_valid": apple_music_client.developer_token is not None,
-            "user_token_valid": apple_music_client.user_token is not None
-        }
+        client = AppleMusicClient()
+        status = client.test_connection()
+        return status
     except Exception as e:
-        logger.error(f"Error checking Apple Music status: {e}")
+        logger.error(f"Error testing Apple Music connection: {str(e)}")
         return {
-            "configured": False,
-            "message": f"Error checking Apple Music status: {str(e)}"
+            "success": False,
+            "message": f"Error connecting to Apple Music API: {str(e)}"
         }
 
-@app.get("/apple-music/playlists", tags=["Apple Music"])
-async def apple_music_playlists():
-    """Get Apple Music playlists."""
-    try:
-        if not apple_music_client.is_configured():
-            return []
-        
-        # Return existing playlists from the database
-        # This is a placeholder - ideally you'd query your database for playlists
-        # For now, we'll return an empty list since it's not fully implemented
-        return []
-        
-    except Exception as e:
-        logger.error(f"Error fetching Apple Music playlists: {e}")
-        return []
-
-# WebSocket endpoints
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket endpoint for real-time notifications."""
     await manager.connect(websocket)
     try:
         while True:
-            # Keep the connection alive and wait for client messages
+            # Wait for messages, though for our implementation we're mostly sending
+            # not receiving
             data = await websocket.receive_text()
-            # Echo back the received message (optional)
-            await manager.send_personal_message(f"You sent: {data}", websocket)
+            await manager.send_personal_message(f"Message received: {data}", websocket)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
     except Exception as e:
-        logger.error(f"WebSocket error: {e}")
+        logger.error(f"WebSocket error: {str(e)}")
         manager.disconnect(websocket)
 
 # Async background task for delayed notification

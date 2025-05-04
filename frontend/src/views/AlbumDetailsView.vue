@@ -68,28 +68,6 @@
             
             <!-- Direct iframe rendering approach -->
             <div class="embed-container" ref="embedContainer"></div>
-            
-            <!-- Add to Playlist Section -->
-            <div class="playlist-section">
-              <h3>Add to Playlist</h3>
-              <div class="playlist-controls">
-                <select v-model="selectedPlaylistId" class="playlist-select">
-                  <option value="">Select a playlist</option>
-                  <option v-for="playlist in playlists" :key="playlist.id" :value="playlist.id">
-                    {{ playlist.name }}
-                  </option>
-                </select>
-                <button 
-                  @click="handleAddToPlaylist" 
-                  :disabled="!selectedPlaylistId || isAddingToPlaylist"
-                  class="add-to-playlist-btn"
-                >
-                  {{ isAddingToPlaylist ? 'Adding...' : 'Add to Playlist' }}
-                </button>
-              </div>
-              <p v-if="playlistError" class="error-message">{{ playlistError }}</p>
-              <p v-if="playlistSuccess" class="success-message">{{ playlistSuccess }}</p>
-            </div>
           </div>
           
           <!-- YouTube Video Section -->
@@ -159,7 +137,7 @@ import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
 import { format } from 'date-fns'
 import { getYoutubeEmbedUrl } from '../utils/youtube'
-import { getPlaylists, addAlbumToPlaylist } from '../utils/appleMusic'
+import { addAlbumToPlaylist } from '../utils/appleMusic'
 
 export default {
   name: 'AlbumDetailsView',
@@ -182,13 +160,6 @@ export default {
     
     // YouTube video embed URL
     const youtubeEmbedUrl = ref(null)
-    
-    // Playlist functionality
-    const playlists = ref([])
-    const selectedPlaylistId = ref('')
-    const isAddingToPlaylist = ref(false)
-    const playlistError = ref('')
-    const playlistSuccess = ref('')
     
     // Function to fetch YouTube video
     const fetchYoutubeVideo = async () => {
@@ -415,49 +386,6 @@ export default {
       }
     }
     
-    const fetchPlaylists = async () => {
-      if (!album.value?.apple_music_id) return
-      
-      try {
-        playlists.value = await getPlaylists()
-      } catch (error) {
-        console.error('Error fetching playlists:', error)
-        playlistError.value = 'Failed to load playlists'
-      }
-    }
-    
-    const handleAddToPlaylist = async () => {
-      if (!selectedPlaylistId.value || !album.value?.apple_music_id) {
-        playlistError.value = 'Please select a playlist and ensure the album has an Apple Music ID'
-        return
-      }
-      
-      isAddingToPlaylist.value = true
-      playlistError.value = ''
-      playlistSuccess.value = ''
-      
-      try {
-        const response = await addAlbumToPlaylist(selectedPlaylistId.value, album.value.apple_music_id)
-        
-        if (response.success) {
-          playlistSuccess.value = response.message
-          selectedPlaylistId.value = '' // Reset selection
-          
-          // Refresh playlist list to update track counts
-          setTimeout(() => {
-            fetchPlaylists()
-          }, 1000)
-        } else {
-          playlistError.value = response.message || 'Failed to add album to playlist'
-        }
-      } catch (error) {
-        console.error('Error adding album to playlist:', error)
-        playlistError.value = 'An error occurred while adding to playlist'
-      } finally {
-        isAddingToPlaylist.value = false
-      }
-    }
-    
     onMounted(() => {
       fetchAlbumDetails()
       
@@ -546,13 +474,6 @@ export default {
       console.log('=================== END DEBUG ===================')
     }, { deep: true })
     
-    // Load playlists when album data is available
-    watch(() => album.value, (newValue) => {
-      if (newValue?.apple_music_id) {
-        fetchPlaylists()
-      }
-    }, { immediate: true })
-    
     return {
       album,
       songs,
@@ -577,13 +498,7 @@ export default {
       embedContainer,
       insertEmbed,
       reinsertEmbed,
-      youtubeEmbedUrl,
-      playlists,
-      selectedPlaylistId,
-      isAddingToPlaylist,
-      playlistError,
-      playlistSuccess,
-      handleAddToPlaylist
+      youtubeEmbedUrl
     }
   }
 }
@@ -1307,57 +1222,7 @@ export default {
   height: 100%;
 }
 
-.playlist-section {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.playlist-section h4 {
-  font-size: 1.1rem;
-  margin-bottom: 1rem;
-}
-
-.playlist-controls {
-  display: flex;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.playlist-select {
-  flex-grow: 1;
-  padding: 0.5rem;
-  background-color: rgba(0, 0, 0, 0.3);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  font-size: 0.9rem;
-}
-
-.playlist-select:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.add-to-playlist-btn {
-  padding: 0.5rem 1rem;
-  background-color: #fa586a;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.add-to-playlist-btn:hover:not(:disabled) {
-  background-color: #e64a5c;
-}
-
-.add-to-playlist-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+/* Removed playlist-related styles as they're no longer needed */
 
 .error-message {
   color: #ff6b6b;

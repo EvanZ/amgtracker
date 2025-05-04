@@ -17,7 +17,8 @@ export const useAlbumsStore = defineStore('albums', {
       genre: null,
       year: null,
       review_source: null,
-      hasAppleMusic: false
+      hasAppleMusic: false,
+      min_rating: null
     }
   }),
   
@@ -42,12 +43,13 @@ export const useAlbumsStore = defineStore('albums', {
       
       try {
         const { page, size } = this.pagination
-        const { genre, year, review_source, hasAppleMusic } = this.filters
+        const { genre, year, review_source, hasAppleMusic, min_rating } = this.filters
         const filters = {}
         
         if (genre) filters.genre = genre
         if (year) filters.year = year
         if (review_source) filters.review_source = review_source
+        if (min_rating) filters.min_rating = min_rating
         
         // Always include hasAppleMusic if it's true, but not if it's false
         if (hasAppleMusic === true) {
@@ -247,7 +249,8 @@ export const useAlbumsStore = defineStore('albums', {
         genre: null,
         year: null,
         review_source: null,
-        hasAppleMusic: false
+        hasAppleMusic: false,
+        min_rating: null
       }
       this.pagination.page = 1
       this.fetchAlbums()

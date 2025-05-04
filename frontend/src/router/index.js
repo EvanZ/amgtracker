@@ -18,11 +18,6 @@ const routes = [
     path: '/albums/:id',
     name: 'album-details',
     component: () => import('../views/AlbumDetailsView.vue')
-  },
-  {
-    path: '/playlists',
-    name: 'playlists',
-    component: () => import('../views/PlaylistsView.vue')
   }
 ]
 

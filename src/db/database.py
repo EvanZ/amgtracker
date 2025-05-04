@@ -289,7 +289,7 @@ class Database:
             logger.error(f"Error getting song by album and track: {e}")
             return None
 
-    def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None):
+    def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None):
         """Get a list of albums with optional filtering."""
         try:
             # Base query for albums
@@ -323,6 +323,25 @@ class Database:
             if has_apple_music is True:
                 query = query.filter(Album.apple_music_id.isnot(None))
                 logger.info("Filtering albums to include only those with Apple Music ID")
+            
+            # Filter for albums with minimum rating if requested
+            if min_rating is not None:
+                # Create a subquery that calculates average ratings
+                avg_ratings = self.session.query(
+                    Review.album_id,
+                    func.avg(Review.rating).label('avg_rating')
+                ).filter(Review.rating.isnot(None))\
+                .group_by(Review.album_id)\
+                .having(func.avg(Review.rating) >= min_rating)\
+                .subquery()
+                
+                # Join with our album query
+                query = query.join(
+                    avg_ratings,
+                    Album.id == avg_ratings.c.album_id
+                )
+                
+                logger.info(f"Filtering albums to include only those with average rating >= {min_rating}")
             
             # Create a subquery to get the most recent review date for each album
             latest_review_dates = self.session.query(
@@ -361,7 +380,7 @@ class Database:
         album = self.session.query(Album).filter(Album.apple_music_id == apple_music_id).first()
         return album
 
-    def count_albums(self, genre=None, year=None, review_source=None, has_apple_music=None):
+    def count_albums(self, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None):
         """Count total number of albums with optional filtering."""
         try:
             # Base query for counting albums
@@ -395,6 +414,25 @@ class Database:
             if has_apple_music is True:
                 query = query.filter(Album.apple_music_id.isnot(None))
                 logger.info("Counting albums with Apple Music ID only")
+            
+            # Filter for albums with minimum rating if requested
+            if min_rating is not None:
+                # Create a subquery that calculates average ratings
+                avg_ratings = self.session.query(
+                    Review.album_id,
+                    func.avg(Review.rating).label('avg_rating')
+                ).filter(Review.rating.isnot(None))\
+                .group_by(Review.album_id)\
+                .having(func.avg(Review.rating) >= min_rating)\
+                .subquery()
+                
+                # Join with our album query
+                query = query.join(
+                    avg_ratings,
+                    Album.id == avg_ratings.c.album_id
+                )
+                
+                logger.info(f"Counting albums with average rating >= {min_rating}")
             
             logger.info(f"Final count SQL query: {str(query)}")
             result = query.scalar()

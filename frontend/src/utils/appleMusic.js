@@ -1,24 +1,10 @@
 import axios from 'axios';
 
 /**
- * Get all playlists for the authenticated user
- * @returns {Promise<Array>} Array of playlist objects
- */
-export const getPlaylists = async () => {
-  try {
-    const response = await axios.get('/api/apple-music/playlists');
-    return response.data || [];
-  } catch (error) {
-    console.error('Error fetching playlists:', error);
-    throw error;
-  }
-};
-
-/**
- * Add an album to a playlist
- * @param {string} playlistId - The ID of the playlist to add to
+ * Add an album to an Apple Music playlist.
+ * @param {string} playlistId - The ID of the target playlist
  * @param {string} albumId - The Apple Music ID of the album to add
- * @returns {Promise<Object>} Response from the API
+ * @returns {Promise<Object>} Result object with success and message properties
  */
 export const addAlbumToPlaylist = async (playlistId, albumId) => {
   try {
