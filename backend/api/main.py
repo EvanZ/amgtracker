@@ -6,9 +6,6 @@ import logging
 import os
 import re
 import secrets
-import subprocess
-import sys
-import threading
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import quote
@@ -24,6 +21,7 @@ ORIGIN=os.getenv('AMG_ORIGIN','https://amgtracker.toplines.app')
 OWNER_PASSWORD=os.getenv('AMG_OWNER_PASSWORD','')
 INTERNAL_TOKEN=os.getenv('AMG_INTERNAL_TOKEN','')
 SESSION_SECRET=os.getenv('AMG_SESSION_SECRET','')
+OWNER_SESSION_SECONDS=30*24*3600
 client=AppleMusicClient()
 db=None
 
@@ -52,7 +50,7 @@ def owner(request:Request):
     expiry,_,signature=cookie.partition('.')
     expected=hmac.new(SESSION_SECRET.encode(),expiry.encode(),hashlib.sha256).hexdigest()
     if not SESSION_SECRET or not expiry.isdigit() or int(expiry)<time.time() or not hmac.compare_digest(signature,expected):
-        raise HTTPException(401,'Sign in as the owner to use this action')
+        raise HTTPException(401,'Sign in as the owner to use this action',headers={'X-AMG-Auth-Reason':'owner-session'})
     if request.method not in ('GET','HEAD'):same_origin(request)
 
 def internal(request:Request):
@@ -62,21 +60,26 @@ def internal(request:Request):
 class Login(BaseModel):
     password:str=Field(max_length=256)
 
+def owner_session_response(authenticated):
+    response=JSONResponse({'authenticated':authenticated},headers={'Cache-Control':'no-store'})
+    if authenticated:
+        expiry=str(int(time.time())+OWNER_SESSION_SECONDS)
+        signature=hmac.new(SESSION_SECRET.encode(),expiry.encode(),hashlib.sha256).hexdigest()
+        response.set_cookie('amg_owner',expiry+'.'+signature,secure=True,httponly=True,samesite='strict',max_age=OWNER_SESSION_SECONDS,path='/api')
+    return response
+
 @app.post('/auth/login')
 def login(body:Login,request:Request):
     same_origin(request)
     if not hmac.compare_digest(body.password,OWNER_PASSWORD):raise HTTPException(401,'Incorrect owner password')
-    expiry=str(int(time.time())+12*3600)
-    signature=hmac.new(SESSION_SECRET.encode(),expiry.encode(),hashlib.sha256).hexdigest()
-    response=JSONResponse({'authenticated':True})
-    response.set_cookie('amg_owner',expiry+'.'+signature,secure=True,httponly=True,samesite='strict',max_age=12*3600,path='/api')
-    return response
+    return owner_session_response(True)
 
 @app.get('/auth/status')
 def auth_status(request:Request):
     try:owner(request);authenticated=True
     except HTTPException:authenticated=False
-    return {'authenticated':authenticated}
+    # Renew a valid session on app load; existing 12-hour cookies upgrade too.
+    return owner_session_response(authenticated)
 
 @app.post('/auth/logout')
 def logout(request:Request):
@@ -152,18 +155,14 @@ def internal_catalog():
 def internal_status(body:dict):
     return db.storage.record_status(bool(body.get('success')),str(body.get('message',''))[:500],body.get('run_id'))
 
-@app.post('/scrape',dependencies=[Depends(owner)])
+@app.post('/scrape',dependencies=[Depends(owner)],status_code=202)
 def scrape(body:dict|None=None):
-    # A shared nonblocking pipeline lock and Dagster queue prevent overlap.
-    from dagster import DagsterInstance
-    from backend.jobs import daily_catalog_job
-    instance=DagsterInstance.get()
-    from dagster import RunsFilter, DagsterRunStatus
-    active=instance.get_runs(filters=RunsFilter(job_name=daily_catalog_job.name,statuses=[DagsterRunStatus.QUEUED,DagsterRunStatus.STARTING,DagsterRunStatus.STARTED]))
-    if active:raise HTTPException(409,'An update is already running')
-    # Launch through the same CLI/lock path; no database access in the child.
-    subprocess.Popen([sys.executable,'-m','backend.run_daily'],stdin=subprocess.DEVNULL,start_new_session=True)
-    return {'status':'Update requested; its result will appear in the status notice.'}
+    from backend.review_queue import enqueue_update
+    try:
+        message_id=enqueue_update()
+    except Exception:
+        raise HTTPException(503,'Could not confirm the review request. Please retry shortly.') from None
+    return {'status':'Update requested; it will run when the worker is available.','request_id':message_id}
 
 @app.get('/apple-music/developer-token',dependencies=[Depends(owner)])
 def developer_token():
@@ -180,14 +179,20 @@ def apple_test():
 
 def music_user(request):
     token=request.headers.get('music-user-token')
-    if not token or len(token)>8192:raise HTTPException(401,'Connect Apple Music first')
+    if not token or len(token)>8192:raise HTTPException(401,'Connect Apple Music first',headers={'X-AMG-Auth-Reason':'apple-user'})
     return token
 
 def personal(request,path,method='GET',payload=None):
     try:return client.request(path,user_token=music_user(request),method=method,payload=payload)
     except AppleMusicError as exc:
-        if exc.status in (401,403):raise HTTPException(401,'Apple Music authorization expired or was revoked. Reconnect Apple Music.') from None
+        if exc.status == 401:raise HTTPException(401,'Apple Music could not validate this authorization. Reconnect Apple Music.',headers={'X-AMG-Auth-Reason':'apple-user'}) from None
+        if exc.status == 403:raise HTTPException(403,'Apple Music denied this request. Check your Apple Music subscription and app permission.',headers={'X-AMG-Auth-Reason':'apple-permission'}) from None
         raise HTTPException(502,'Apple Music could not complete the request') from None
+
+@app.get('/apple-music/session',dependencies=[Depends(owner)])
+def apple_session(request:Request):
+    personal(request,'me/storefront')
+    return JSONResponse({'authorized':True},headers={'Cache-Control':'no-store'})
 
 @app.get('/apple-music/playlists',dependencies=[Depends(owner)])
 def playlists(request:Request):return personal(request,'me/library/playlists')

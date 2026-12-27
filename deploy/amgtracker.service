@@ -11,14 +11,12 @@ EnvironmentFile=/etc/amgtracker/amgtracker.env
 ExecStart=/opt/amgtracker/venv/bin/python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8016 --workers 1 --no-access-log --limit-concurrency 60
 Restart=on-failure
 RestartSec=5
-StateDirectory=amgtracker-dagster
-StateDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/amgtracker-dagster
+InaccessiblePaths=-/var/lib/amgtracker-dagster
 
 [Install]
 WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-"""Daily ingestion; only HTTP batches cross into the catalog owner process."""
+"""Independent ingestion workers publish incremental data directly to S3."""
 import fcntl
 import hashlib
 import json
@@ -7,21 +7,18 @@ import os
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import requests
 from botocore.exceptions import ClientError
-from dagster import Definitions, DefaultScheduleStatus, DefaultSensorStatus, DagsterRunStatus, RetryPolicy, ScheduleDefinition, job, op, run_status_sensor
+from dagster import Definitions, DefaultScheduleStatus, DefaultSensorStatus, DagsterRunStatus, RetryPolicy, ScheduleDefinition, RunRequest, RunsFilter, sensor, job, op, run_status_sensor
 from backend.api.apple_music import AppleMusicClient
 from src.db.storage import S3Catalog
-
-
-def api(method,path,**kwargs):
-    response=requests.request(method,os.getenv('AMG_INTERNAL_URL','http://127.0.0.1:8016')+path,headers={'Authorization':'Bearer '+os.environ['AMG_INTERNAL_TOKEN']},timeout=(10,300),**kwargs)
-    response.raise_for_status()
-    return response.json()
+from src.db.database import Database, rows
+from backend.review_queue import queue_client, queue_url
 
 
 def save_art(storage,url):
@@ -62,6 +59,7 @@ def run_pipeline(context):
     with open(lock_path,'a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise RuntimeError('Another catalog update is running') from None
+        catalog=None
         try:
             cutoff=(datetime.now(ZoneInfo('America/Los_Angeles')).date()-timedelta(days=int(os.getenv('AMG_RECENT_DAYS','14')))).isoformat()
             env={**os.environ,'SCRAPY_CUTOFF_DATE':cutoff,'SCRAPY_LIMIT_PAGES':os.getenv('AMG_SCRAPE_PAGES','10')}
@@ -69,7 +67,8 @@ def run_pipeline(context):
                 feed=str(Path(folder)/'reviews.json')
                 subprocess.run([sys.executable,'-m','backend.scrape_stage',feed],env=env,check=True,timeout=1500)
                 items=json.loads(Path(feed).read_text())
-            current=api('GET','/internal/catalog')
+            catalog=Database(storage=storage)
+            current=rows(catalog.conn,'SELECT id,band_name,album_name,apple_music_id,local_art_path FROM albums')
             known={(a['band_name'].casefold(),a['album_name'].casefold()):a for a in current}
             apple=AppleMusicClient();warnings=0
             for item in items:
@@ -100,7 +99,7 @@ def run_pipeline(context):
                             context.log.warning('Artwork unavailable: %s',type(exc).__name__);warnings+=1
             # A single batch publishes a complete logical update, including empty/no-op runs.
             if len(items)>500:raise ValueError('Batch exceeds 500; reduce the recent window')
-            result=api('POST','/internal/ingest',json={'items':items})
+            result=catalog.ingest(items)
             storage.prune(days=30)
             message=f'Catalog update completed: {len(items)} reviews checked.'
             if warnings:message+=f' {warnings} enrichment/artwork steps need attention.'
@@ -113,6 +112,8 @@ def run_pipeline(context):
             try:storage.record_status(False,'Daily catalog update failed ('+type(exc).__name__+'). The previous published catalog remains available.',run_id)
             except Exception:context.log.error('Could not upload failure notice to S3')
             raise
+        finally:
+            if catalog is not None:catalog.close()
 
 @op(retry_policy=RetryPolicy(max_retries=2,delay=60))
 def update_catalog(context):return run_pipeline(context)
@@ -133,4 +134,26 @@ def report_failed_run(context):
     from backend.orchestration_backup import backup_orchestration
     backup_orchestration()
 
-defs=Definitions(jobs=[daily_catalog_job],schedules=[daily_schedule],sensors=[backup_run_metadata,report_failed_run])
+@sensor(job=daily_catalog_job,minimum_interval_seconds=30,default_status=DefaultSensorStatus.RUNNING)
+def review_request_sensor(context):
+    sqs=queue_client();url=queue_url()
+    response=sqs.receive_message(QueueUrl=url,MaxNumberOfMessages=10,WaitTimeSeconds=0,VisibilityTimeout=120)
+    for message in response.get('Messages',[]):
+        try:
+            body=json.loads(message['Body'])
+            if body['version'] != 1 or body['type'] != 'review-update':raise ValueError('Unsupported message')
+            request_id=str(uuid.UUID(body['request_id']))
+        except (ValueError,KeyError,TypeError):
+            # Leave invalid messages for SQS redrive into the dead-letter queue.
+            context.log.warning('Invalid review request; retained for dead-letter delivery')
+            continue
+        existing=context.instance.get_runs(filters=RunsFilter(tags={'amg/request_id':request_id}),limit=1)
+        if existing:
+            # Acknowledge only after Dagster has durably recorded the run.
+            # If this tick crashes, replay finds the same run rather than creating another.
+            sqs.delete_message(QueueUrl=url,ReceiptHandle=message['ReceiptHandle'])
+            continue
+        yield RunRequest(run_key='review-'+request_id,tags={'amg/request_id':request_id,'amg/trigger':'owner'})
+
+
+defs=Definitions(jobs=[daily_catalog_job],schedules=[daily_schedule],sensors=[review_request_sensor,backup_run_metadata,report_failed_run])

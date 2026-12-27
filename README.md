@@ -23,11 +23,12 @@ The private bucket configured by `AMG_BUCKET` in `AWS_REGION` holds:
 - `operations/events/` and `operations/latest.json`: update outcomes and failures,
   surfaced in the app's status bar.
 
-A single backend worker serializes mutations. It builds a temporary **in-memory**
+Each catalog writer serializes its own mutations. It builds a temporary **in-memory**
 staging catalog, validates references and IDs, exports only changed rows, checks
 uploaded checksums and remote counts, and conditionally updates the manifest
 using its prior ETag. A stale writer cannot replace another writer's publication.
-Readers see a complete version; failed uploads leave the last published version
+Independent worker and owner writes use conditional S3 publication to reject
+conflicting updates. Readers see a complete version; failed uploads leave the last published version
 available. Temporary export files are removed after upload. The JSON migration
 checks every typed value against the source and preserves all columns, including
 `bandcamp_url`. Schema changes must increment and explicitly migrate
@@ -41,7 +42,8 @@ Production URL: https://amgtracker.toplines.app
 - `/api/internal/` is blocked at Nginx and also requires an internal bearer token.
 - systemd runs `amgtracker`, `amgtracker-dagster`, and `amgtracker-dagster-web`.
 - App code is root-owned under `/opt/amgtracker/releases/<commit>` with a
-  `current` symlink. The locked Python runtime is `/opt/amgtracker/venv`.
+  `current` symlink for the site and an independent `orchestration` symlink for
+  workers. The locked Python runtime is `/opt/amgtracker/venv`.
 - Secrets are root-readable in `/etc/amgtracker/amgtracker.env`; the private
   Apple key is readable by the dedicated service group only. No secrets are
   included in frontend assets, Git, or S3 catalog files.
@@ -67,7 +69,11 @@ npm --prefix frontend run build
 Install DuckDB `httpfs` with the exact runtime version before provisioning the
 service; copy its extensions into the release. `deploy/install.sh` deploys a
 clean committed build, checks API health, and rolls the code pointer back if
-startup fails. It preserves Certbot's existing Nginx TLS configuration. Initial
+startup fails. The default `deploy/install.sh site` touches only the site.
+Use `deploy/install.sh orchestration` separately to update Dagster; it refuses
+to restart while workers are active. The services have no systemd dependency
+on each other. Dagster has lower CPU priority and bounded memory. Both still
+share the existing EC2 host, so host outages affect both. It preserves Certbot's existing Nginx TLS configuration. Initial
 setup also provisions the service user, protected environment, runtime, DNS A
 record, and a Let's Encrypt certificate. Run `certbot renew --dry-run` to test
 renewal. Do not expose a Vite dev server.
@@ -92,21 +98,49 @@ Failure notices are written to S3 and displayed in the app; if S3 itself is down
 Dagster/systemd logs remain available and the app reports unavailable status.
 Services are enabled at boot and restart on failure.
 
-A signed-in owner can request an update in the app. For CLI operation, load the
-protected service environment and run `python -m backend.run_daily` as the
-service user with its `DAGSTER_HOME`. Never launch the legacy scraper writer.
+A signed-in owner requests an update by sending a small message to SQS through
+`POST /api/scrape` (202 Accepted). The web process never imports Dagster, reads
+its state, launches a worker, or calls its admin API. The enabled
+`review_request_sensor` polls every 30 seconds and submits a run with a stable
+request key. It acknowledges a message only on a later delivery after the run
+is durably recorded; replay cannot create a second run for that request.
+
+Workers scrape and enrich metadata, then query and append directly to S3 using
+an in-memory DuckDB connection. They do not call the website. The site discovers
+published changes on its next catalog refresh. S3 holds datasets and results;
+SQS contains only small job requests. Stopping Dagster leaves browsing and
+request submission available; requests wait in SQS for up to 14 days. Messages
+that repeatedly cannot be consumed move to a dead-letter queue for inspection.
+
+Provision the encrypted standard queue and dead-letter queue with
+`deploy/provision-review-queue.py --role <instance-role> --apply`; without
+`--apply` the script only prints the resource plan. Store the resulting queue
+URL as `AMG_REVIEW_QUEUE_URL` in the protected service environment. The instance
+role needs SendMessage, ReceiveMessage, DeleteMessage, and GetQueueAttributes
+only on that queue. No public queue policy is installed. Polling every 30
+seconds is approximately 86,400 receive requests per 30-day month, before
+message sends and acknowledgments.
+
+For CLI operation, load the protected service environment and run
+`python -m backend.run_daily` as the service user with its `DAGSTER_HOME`.
+Never launch the legacy scraper writer.
 
 ## Apple Music and owner access
 
 The server signs one-hour developer tokens and renews them before expiration.
 After owner sign-in, use **Connect Apple Music** on the deployed HTTPS origin.
 Apple handles consent; MusicKit manages the user's authorization in the browser.
+On page load and app sign-in, the app silently restores MusicKit’s saved
+authorization and validates it with a read-only account request. All views share
+the same connection state. App sign-out preserves Apple authorization; only
+Disconnect Apple Music revokes it.
+
 Personal requests carry that browser's Music User Token, never a global owner
 token or a token committed to disk. Revoked/expired authorization produces a
 reconnect prompt. The catalog remains usable while disconnected.
 
 Owner password, signing secret, and ingestion token are independently generated.
-The owner cookie is Secure, HttpOnly, SameSite=Strict, and expires after 12 hours;
+The owner cookie is Secure, HttpOnly, SameSite=Strict, and is remembered for 30 days, renewed on each app visit;
 write requests additionally require the app's Origin. Login is rate-limited.
 Retrieve the owner password locally from the protected service environment;
 do not put it in a URL, Git, or catalog backup.

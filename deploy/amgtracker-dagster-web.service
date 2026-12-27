@@ -5,11 +5,15 @@ After=network-online.target
 [Service]
 User=amgtracker
 Group=amgtracker
-WorkingDirectory=/opt/amgtracker/current
+WorkingDirectory=/opt/amgtracker/orchestration
 EnvironmentFile=/etc/amgtracker/amgtracker.env
-ExecStart=/opt/amgtracker/venv/bin/dagster-webserver -h 127.0.0.1 -p 3016 -w /opt/amgtracker/current/deploy/workspace.yaml
+ExecStart=/opt/amgtracker/venv/bin/dagster-webserver -h 127.0.0.1 -p 3016 -w /opt/amgtracker/orchestration/deploy/workspace.yaml
 Restart=on-failure
 RestartSec=5
+CPUWeight=20
+MemoryHigh=768M
+MemoryMax=1536M
+Nice=10
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
