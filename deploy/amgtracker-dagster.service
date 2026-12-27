@@ -1,0 +1,28 @@
+[Unit]
+Description=AMG Tracker daily Dagster scheduler
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=amgtracker
+Group=amgtracker
+WorkingDirectory=/opt/amgtracker/orchestration
+EnvironmentFile=/etc/amgtracker/amgtracker.env
+ExecStart=/opt/amgtracker/venv/bin/dagster-daemon run -w /opt/amgtracker/orchestration/deploy/workspace.yaml
+Restart=on-failure
+RestartSec=5
+CPUWeight=20
+MemoryHigh=768M
+MemoryMax=1536M
+Nice=10
+StateDirectory=amgtracker-dagster
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/amgtracker-dagster
+
+[Install]
+WantedBy=multi-user.target

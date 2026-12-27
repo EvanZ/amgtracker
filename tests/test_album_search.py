@@ -1,43 +1,29 @@
 """Search behavior against an isolated database; never uses the user's albums."""
-import importlib.util
 from datetime import date
-from pathlib import Path
 import unittest
-from unittest.mock import patch
-
-from sqlalchemy import create_engine
+from src.db.database import Database
 
 
 class AlbumSearchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = create_engine('sqlite:///:memory:')
-        source = Path(__file__).resolve().parents[1] / 'src/db/database.py'
-        spec = importlib.util.spec_from_file_location('isolated_album_database', source)
-        cls.module = importlib.util.module_from_spec(spec)
-        with patch('sqlalchemy.create_engine', return_value=cls.engine):
-            spec.loader.exec_module(cls.module)
-        cls.db = cls.module.db
-        Album, Review = cls.module.Album, cls.module.Review
-        cls.db.session.add_all([
-            Album(id=1, band_name='Silver Mountain', album_name='First Light',
-                  release_date=date(2024, 1, 1), apple_music_id='one'),
-            Album(id=2, band_name='SILVER Mountain', album_name='After Midnight',
-                  release_date=date(2025, 1, 1)),
-            Album(id=3, band_name='Other Band', album_name='Silver Horizon',
-                  release_date=date(2026, 1, 1), apple_music_id='three'),
-            Album(id=4, band_name='100%_Heavy/Metal', album_name="A Singer's Dream",
-                  release_date=date(2026, 2, 1)),
-            Review(album_id=1, source='Test', rating=4.5),
-            Review(album_id=2, source='Test', rating=2.0),
-            Review(album_id=3, source='Test', rating=4.0),
-        ])
-        cls.db.session.commit()
+        cls.db = Database(records={
+            'albums':[
+                dict(id=1, band_name='Silver Mountain', album_name='First Light', release_date=date(2024,1,1), apple_music_id='one'),
+                dict(id=2, band_name='SILVER Mountain', album_name='After Midnight', release_date=date(2025,1,1)),
+                dict(id=3, band_name='Other Band', album_name='Silver Horizon', release_date=date(2026,1,1), apple_music_id='three'),
+                dict(id=4, band_name='100%_Heavy/Metal', album_name="A Singer's Dream", release_date=date(2026,2,1)),
+            ],
+            'reviews':[
+                dict(id=1,album_id=1,source='Test',rating=4.5),
+                dict(id=2,album_id=2,source='Test',rating=2.0),
+                dict(id=3,album_id=3,source='Test',rating=4.0),
+            ]
+        })
 
     @classmethod
     def tearDownClass(cls):
-        cls.db.session.close()
-        cls.engine.dispose()
+        cls.db.close()
 
     def assert_matches(self, expected, **filters):
         rows = self.db.get_albums(**filters)

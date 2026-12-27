@@ -17,24 +17,7 @@
           </div>
         </div>
 
-        <details class="refresh-menu">
-          <summary>
-            <i class="fas fa-sync-alt" :class="{ 'fa-spin': isScrapingActive }" aria-hidden="true"></i>
-            {{ isScrapingActive ? 'Refreshing…' : 'Refresh reviews' }}
-            <i class="fas fa-chevron-down refresh-chevron" aria-hidden="true"></i>
-          </summary>
-          <div class="refresh-panel">
-            <label for="cutoff-date">Reviews since</label>
-            <input type="date" id="cutoff-date" v-model="cutoffDate" :max="todayFormatted" class="date-input">
-            <label class="compact-check">
-              <input type="checkbox" v-model="enableAppleMusic">
-              <span>Include Apple Music details</span>
-            </label>
-            <button @click="startScraping" class="btn btn-primary" :disabled="isScrapingActive">
-              {{ isScrapingActive ? 'Refreshing…' : 'Scrape new reviews' }}
-            </button>
-          </div>
-        </details>
+
       </div>
 
       <div class="collection-toolbar">
@@ -133,7 +116,7 @@
                  :aria-label="`Open ${album.album_name} in Apple Music`" title="Open in Apple Music">
                 <i class="fab fa-apple" aria-hidden="true"></i>
               </a>
-              <button class="album-action delete-album" title="Delete album"
+              <button v-if="ownerSignedIn" class="album-action delete-album" title="Delete album"
                       :aria-label="`Delete ${album.band_name} — ${album.album_name}`" @click="confirmDelete(album)">
                 <i class="far fa-trash-alt" aria-hidden="true"></i>
               </button>
@@ -204,6 +187,7 @@
 </template>
 
 <script>
+import { ownerSignedIn } from '../services/music'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
@@ -614,6 +598,7 @@ export default {
     
     // Return values and methods for the template
     return {
+      ownerSignedIn,
       albums,
       uniqueAlbums,
       loading,

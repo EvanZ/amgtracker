@@ -18,6 +18,7 @@
       </div>
     </header>
     
+    <OwnerPanel />
     <main>
       <router-view />
     </main>
@@ -32,6 +33,7 @@
 </template>
 
 <script>
+import OwnerPanel from './components/OwnerPanel.vue'
 import NotificationContainer from './components/NotificationContainer.vue'
 import { websocketService } from './services/websocket'
 import { notificationService } from './services/notification'
@@ -67,6 +69,7 @@ export default {
   name: 'App',
   components: {
     NotificationContainer,
+    OwnerPanel,
     FontAwesomeIcon
   },
   setup() {

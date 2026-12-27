@@ -1,0 +1,19 @@
+telemetry:
+  enabled: false
+storage:
+  sqlite:
+    base_dir:
+      env: DAGSTER_HOME
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+run_monitoring:
+  enabled: true
+  max_runtime_seconds: 2400
+retention:
+  schedule:
+    purge_after_days: 30
+  sensor:
+    purge_after_days: 30
