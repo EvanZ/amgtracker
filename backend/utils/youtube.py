@@ -1,43 +1,35 @@
-from googleapiclient.discovery import build
+"""Look up a YouTube video without exposing the API key to browsers."""
 import os
-from dotenv import load_dotenv
+import re
+from functools import lru_cache
 
-# Load environment variables
-load_dotenv()
+import requests
 
-def get_youtube_embed_url(band_name, album_name):
-    """
-    Search for a YouTube video using the band name and album name.
-    Returns the embed URL of the first result.
-    """
+
+@lru_cache(maxsize=2048)
+def get_youtube_embed_url(band_name: str, album_name: str) -> str | None:
+    api_key = os.getenv('YOUTUBE_API_KEY')
+    if not api_key:
+        raise RuntimeError('YouTube search is not configured')
+
     try:
-        # Get YouTube API key
-        api_key = os.getenv('YOUTUBE_API_KEY')
-        if not api_key:
-            print("Warning: YOUTUBE_API_KEY not found in environment variables")
-            return None
-            
-        # Create YouTube API client
-        youtube = build('youtube', 'v3', developerKey=api_key)
-        
-        # Create search query
-        search_query = f"{band_name} {album_name} official"
-        
-        # Search for videos
-        search_response = youtube.search().list(
-            q=search_query,
-            part='id,snippet',
-            maxResults=1,
-            type='video',
-            order='relevance'
-        ).execute()
-        
-        # Get the video ID from the first result
-        if search_response['items']:
-            video_id = search_response['items'][0]['id']['videoId']
-            return f'https://www.youtube.com/embed/{video_id}'
+        response = requests.get(
+            'https://www.googleapis.com/youtube/v3/search',
+            params={
+                'key': api_key,
+                'q': f'{band_name} {album_name} official',
+                'part': 'id',
+                'maxResults': 1,
+                'type': 'video',
+            },
+            timeout=8,
+        )
+        response.raise_for_status()
+    except requests.RequestException:
+        # requests exceptions can include the URL, which contains the API key.
+        raise RuntimeError('YouTube lookup failed') from None
+    items = response.json().get('items', [])
+    video_id = items[0].get('id', {}).get('videoId') if items else None
+    if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
         return None
-        
-    except Exception as e:
-        print(f"Error searching YouTube: {e}")
-        return None 
+    return f'https://www.youtube-nocookie.com/embed/{video_id}'

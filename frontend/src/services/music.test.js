@@ -9,6 +9,11 @@ beforeEach(() => {
     addEventListener: jest.fn((name, callback) => { events[name] = callback }),
     authorize: jest.fn(async () => { sdk.isAuthorized = true; sdk.musicUserToken = 'test-user-token' }),
     unauthorize: jest.fn(async () => { sdk.isAuthorized = false; sdk.musicUserToken = '' }),
+    setQueue: jest.fn(async () => {}),
+    play: jest.fn(async () => { sdk.isPlaying = true }),
+    pause: jest.fn(async () => { sdk.isPlaying = false }),
+    skipToNextItem: jest.fn(async () => {}),
+    skipToPreviousItem: jest.fn(async () => {}),
   }
   global.window = { MusicKit: { configure: jest.fn(async () => sdk), Events: { authorizationStatusDidChange: 'auth-change' } } }
   api = require('./api').default
@@ -135,4 +140,23 @@ test('a playlist-specific denial does not clear a working Apple session', async 
   await expect(service.musicRequest('POST', '/playlists/add', {})).rejects.toThrow('this playlist')
   expect(service.musicConnected.value).toBe(true)
   expect(sdk.unauthorize).not.toHaveBeenCalled()
+})
+test('album playback uses the existing visitor authorization without a second sign-in', async () => {
+  await service.restoreMusic()
+  await service.playAlbum('12345')
+  expect(sdk.setQueue).toHaveBeenCalledWith({ album: '12345' })
+  expect(sdk.play).toHaveBeenCalledTimes(1)
+  expect(sdk.authorize).not.toHaveBeenCalled()
+  expect(service.musicPlaybackAlbumId.value).toBe('12345')
+  await service.controlPlayback('pause')
+  expect(sdk.pause).toHaveBeenCalledTimes(1)
+  await service.controlPlayback('next')
+  expect(sdk.skipToNextItem).toHaveBeenCalledTimes(1)
+})
+test('album playback does not open consent when Apple Music is disconnected', async () => {
+  sdk.isAuthorized = false; sdk.musicUserToken = ''
+  await service.restoreMusic()
+  await expect(service.playAlbum('12345')).rejects.toThrow('Connect Apple Music first')
+  expect(sdk.setQueue).not.toHaveBeenCalled()
+  expect(sdk.authorize).not.toHaveBeenCalled()
 })

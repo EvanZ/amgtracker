@@ -18,6 +18,17 @@ class APISecurityTests(unittest.TestCase):
         self.assertEqual(self.client.get('/albums').status_code,200)
         self.assertEqual(self.client.delete('/albums/1').status_code,401)
         self.assertEqual(self.client.post('/internal/ingest',json={'items':[]}).status_code,401)
+    def test_youtube_lookup_uses_catalog_album_and_hides_backend_errors(self):
+        with patch('backend.utils.youtube.get_youtube_embed_url',return_value='https://www.youtube-nocookie.com/embed/abcdefghijk') as lookup:
+            response=self.client.get('/albums/1/youtube')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['embed_url'],'https://www.youtube-nocookie.com/embed/abcdefghijk')
+        lookup.assert_called_once_with('Band','Album')
+        self.assertEqual(self.client.get('/albums/999/youtube').status_code,404)
+        with patch('backend.utils.youtube.get_youtube_embed_url',side_effect=RuntimeError('private key detail')):
+            unavailable=self.client.get('/albums/1/youtube')
+        self.assertEqual(unavailable.status_code,503)
+        self.assertNotIn('private key detail',unavailable.text)
     def test_origin_and_admin_cookie(self):
         self.assertEqual(self.client.post('/auth/login',json={'password':'test-password'}).status_code,403)
         response=self.client.post('/auth/login',headers={'Origin':main.ORIGIN},json={'password':'test-password'})

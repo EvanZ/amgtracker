@@ -105,6 +105,18 @@ def details(album_id:int):
     if not album:raise HTTPException(404,'Album not found')
     return album
 
+@app.get('/albums/{album_id}/youtube')
+def youtube_video(album_id:int):
+    album=db.get_album_details(album_id)
+    if not album:raise HTTPException(404,'Album not found')
+    from backend.utils.youtube import get_youtube_embed_url
+    try:
+        embed_url=get_youtube_embed_url(album['band_name'],album['album_name'])
+    except Exception as exc:
+        logger.warning('YouTube lookup failed for album %s: %s',album_id,type(exc).__name__)
+        raise HTTPException(503,'Video lookup is temporarily unavailable') from None
+    return {'embed_url':embed_url}
+
 @app.delete('/albums/{album_id}',dependencies=[Depends(admin)])
 def delete_album(album_id:int):
     if not db.delete_album(album_id):raise HTTPException(404,'Album not found')

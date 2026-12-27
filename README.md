@@ -47,6 +47,9 @@ Production URL: https://amgtracker.toplines.app
 - Secrets are root-readable in `/etc/amgtracker/amgtracker.env`; the private
   Apple key is readable by the dedicated service group only. No secrets are
   included in frontend assets, Git, or S3 catalog files.
+- Optional YouTube search key lives in `/etc/amgtracker/youtube.env` as
+  `YOUTUBE_API_KEY=...`, readable only by root. The album page searches on
+  demand; without the key it still offers a YouTube search link.
 - AWS access uses the existing EC2 instance role with an AMG-specific inline
   policy restricted to the required bucket paths.
 - Dagster admin binds only to `127.0.0.1:3016`; use an SSH tunnel to access it.
@@ -140,6 +143,8 @@ authorization and validates it with a read-only account request. All views in th
 the same connection state. Different browser profiles can connect different
 Apple accounts; each personal request uses only that visitor’s token. Admin sign-out preserves Apple authorization; only
 Disconnect Apple Music revokes it.
+The album page plays through the same MusicKit session, rather than a separate
+Apple embed sign-in. Playback starts only when the visitor presses Play.
 
 Personal requests carry that browser's Music User Token, never a global administrator
 token or a token committed to disk. Revoked/expired authorization produces a
