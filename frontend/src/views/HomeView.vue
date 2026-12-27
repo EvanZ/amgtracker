@@ -1,172 +1,147 @@
 <template>
   <div class="home">
-    <div class="hero">
-      <h1>Discover the Best New Metal Albums</h1>
-      <p>Stay updated with the latest and greatest releases across all metal genres</p>
-      
-      <div class="score-safety-badge" v-if="scoreSafety && scoreSafety.days !== null">
-        <div class="badge-content">
-          <div class="days-count">{{ scoreSafety.days }}</div>
-          <div class="badge-label">DAYS SINCE LAST 4.0+ RATING</div>
+    <section class="collection-controls" aria-label="Album collection controls">
+      <div class="collection-heading">
+        <div class="collection-title">
+          <h1>Metal albums</h1>
+          <div v-if="scoreSafety && scoreSafety.days !== null" class="rating-status">
+            <i class="fas fa-star" aria-hidden="true"></i>
+            <router-link
+              v-if="scoreSafety.last_high_rating"
+              :to="`/albums/${scoreSafety.last_high_rating.album_id}`"
+              :title="`${scoreSafety.last_high_rating.band_name} — ${scoreSafety.last_high_rating.album_name} · ${formatRating(scoreSafety.last_high_rating.rating)}/5`"
+            >
+              <strong>{{ scoreSafety.days }}{{ scoreSafety.days === 1 ? ' day' : ' days' }}</strong> since last 4.0+
+            </router-link>
+            <span v-else><strong>{{ scoreSafety.days }}{{ scoreSafety.days === 1 ? ' day' : ' days' }}</strong> since last 4.0+</span>
+          </div>
         </div>
-        <div class="badge-details" v-if="scoreSafety.last_high_rating">
-          <router-link 
-            :to="`/albums/${scoreSafety.last_high_rating.album_id}`" 
-            class="album-link"
-          >
-            <div class="album-info">
-              {{ scoreSafety.last_high_rating.band_name }} - {{ scoreSafety.last_high_rating.album_name }}
-            </div>
-            <div class="rating-info">
-              Rating: {{ formatRating(scoreSafety.last_high_rating.rating) }} on {{ scoreSafety.last_high_rating.source }}
-              <i class="fas fa-arrow-right view-icon"></i>
-            </div>
-          </router-link>
-        </div>
+
+        <details class="refresh-menu">
+          <summary>
+            <i class="fas fa-sync-alt" :class="{ 'fa-spin': isScrapingActive }" aria-hidden="true"></i>
+            {{ isScrapingActive ? 'Refreshing…' : 'Refresh reviews' }}
+            <i class="fas fa-chevron-down refresh-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="refresh-panel">
+            <label for="cutoff-date">Reviews since</label>
+            <input type="date" id="cutoff-date" v-model="cutoffDate" :max="todayFormatted" class="date-input">
+            <label class="compact-check">
+              <input type="checkbox" v-model="enableAppleMusic">
+              <span>Include Apple Music details</span>
+            </label>
+            <button @click="startScraping" class="btn btn-primary" :disabled="isScrapingActive">
+              {{ isScrapingActive ? 'Refreshing…' : 'Scrape new reviews' }}
+            </button>
+          </div>
+        </details>
       </div>
-      
-      <div class="scrape-section">
-        <div class="date-filter">
-          <label for="cutoff-date">Date:</label>
-          <input 
-            type="date" 
-            id="cutoff-date" 
-            v-model="cutoffDate"
-            :max="todayFormatted"
-            class="date-input"
-          >
-        </div>
-        <div class="apple-music-toggle">
-          <label class="toggle-label">
-            <span class="toggle-text">Use Apple Music</span>
-            <div class="toggle-wrapper">
-              <input type="checkbox" class="toggle-input" v-model="enableAppleMusic">
-              <div class="toggle-container">
-                <span class="toggle-switch">
-                  <i class="fab fa-apple apple-icon"></i>
-                </span>
-              </div>
-            </div>
-          </label>
-        </div>
-        <button @click="startScraping" class="btn btn-primary" :disabled="isScrapingActive">
-          <i class="fas fa-sync-alt" :class="{ 'fa-spin': isScrapingActive }"></i>
-          {{ isScrapingActive ? 'Scraping in progress...' : 'Scrape New Reviews' }}
-        </button>
-      </div>
-      
-      <div class="filters">
-        <div class="filter-group">
-          <label for="year">Year</label>
+
+      <div class="collection-toolbar">
+        <form class="album-search" role="search" @submit.prevent="submitSearch">
+          <label for="album-search" class="visually-hidden">Search albums</label>
+          <i class="fas fa-search search-icon" aria-hidden="true"></i>
+          <input id="album-search" v-model="searchInput" type="search"
+                 placeholder="Search bands or albums…" @input="handleSearchInput">
+          <button v-if="searchInput || filters.search" type="button" class="clear-search"
+                  aria-label="Clear search" title="Clear search" @click="clearSearch">
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </form>
+
+        <div class="collection-filters">
+          <label for="year" class="visually-hidden">Year</label>
           <select id="year" v-model="filters.year" @change="applyFilters">
-            <option :value="null">All Years</option>
+            <option :value="null">All years</option>
             <option v-for="year in availableYears" :key="year" :value="year">{{ year }}</option>
           </select>
-        </div>
-        
-        <div class="filter-group">
-          <label for="min_rating">Rating</label>
+          <label for="min_rating" class="visually-hidden">Rating</label>
           <select id="min_rating" v-model="filters.min_rating" @change="applyFilters">
-            <option :value="null">All Ratings</option>
+            <option :value="null">All ratings</option>
             <option :value="4.5">4.5+</option>
             <option :value="4.0">4.0+</option>
             <option :value="3.5">3.5+</option>
             <option :value="3.0">3.0+</option>
             <option :value="2.5">2.5+</option>
           </select>
-        </div>
-        
-        <div class="filter-group apple-music-filter">
-          <label class="toggle-label">
-            <span class="toggle-text">Apple Music Only</span>
-            <div class="toggle-wrapper">
-              <input type="checkbox" class="toggle-input" v-model="filters.hasAppleMusic" @change="applyFilters">
-              <div class="toggle-container">
-                <span class="toggle-switch">
-                  <i class="fab fa-apple apple-icon"></i>
-                </span>
-              </div>
-            </div>
+          <label class="compact-check apple-filter" :class="{ 'is-active': filters.hasAppleMusic }">
+            <input type="checkbox" v-model="filters.hasAppleMusic" @change="applyFilters">
+            <span>Apple Music only</span>
           </label>
+          <button class="reset-filters" @click="clearFilters"
+                  :disabled="!searchInput && !filters.search && !filters.year && !filters.min_rating && !filters.hasAppleMusic && !filters.genre && !filters.review_source">
+            Reset
+          </button>
         </div>
-        
-        <button @click="clearFilters" class="btn btn-secondary">
-          <i class="fas fa-times"></i> Clear Filters
-        </button>
       </div>
+    </section>
+
+    <div class="collection-meta">
+      <p role="status">
+        <template v-if="loading">Loading albums…</template>
+        <template v-else-if="!error">
+          <strong>{{ pagination.total.toLocaleString() }}</strong> {{ pagination.total === 1 ? 'album' : 'albums' }}<span v-if="filters.search"> matching “{{ filters.search }}”</span>
+        </template>
+      </p>
+      <p class="sort-info">Latest reviews first</p>
     </div>
-    
-    <p class="sort-info">Albums are sorted by most recent review date</p>
-    
+
     <div v-if="loading && !albums.length" class="loading-container">
       <div class="spinner"></div>
       <p>Loading albums...</p>
     </div>
     
-    <div v-if="error" class="error-message">
+    <div v-else-if="error" class="error-message">
       {{ error }}
     </div>
     
     <div v-else-if="albums.length === 0" class="no-results">
-      <p>No albums found. Try changing your filters or scrape new albums.</p>
+      <p>No albums found. Try another band name or album title, or clear your filters.</p>
     </div>
     
     <div v-else class="albums-container">
-      <div class="grid">
-        <div v-for="album in uniqueAlbums" :key="album.id" 
-             class="card" 
-             :class="{
-               'card-cold': album.avg_rating && album.avg_rating <= 2.0,
-               'card-hot': album.avg_rating && album.avg_rating >= 4.0,
-               'card-new': $root.recentlyAddedAlbumId === album.id
-             }">
-          <router-link :to="`/albums/${album.id}`">
-            <div class="card-image">
-              <img :src="album.album_art_url || '/placeholder-album.jpg'" :alt="`${album.band_name} - ${album.album_name}`">
-              <div v-if="album.avg_rating" class="album-rating">{{ formatRating(album.avg_rating) }}</div>
-              <a 
-                v-if="album.apple_music_url" 
-                :href="album.apple_music_url" 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                class="apple-music-badge"
-                @click.stop
-              >
-                <i class="fab fa-apple"></i>
-              </a>
-              <div v-if="$root.recentlyAddedAlbumId === album.id" class="new-album-badge">NEW!</div>
+      <div class="album-grid">
+        <article v-for="album in uniqueAlbums" :key="album.id" class="album-card">
+          <router-link :to="`/albums/${album.id}`" class="album-card-link">
+            <div class="album-cover">
+              <img :src="album.album_art_url || '/placeholder-album.jpg'"
+                   :alt="`${album.band_name} — ${album.album_name}`" loading="lazy" decoding="async">
+              <span v-if="album.avg_rating != null" class="album-score"
+                    :class="{ 'album-score-high': album.avg_rating >= 4 }"
+                    :aria-label="`Rated ${formatRating(album.avg_rating)} out of 5`">
+                <i class="fas fa-star" aria-hidden="true"></i>
+                <strong>{{ formatRating(album.avg_rating) }}</strong><span class="score-scale">/5</span>
+              </span>
+              <span v-else class="album-score album-score-unrated">Unrated</span>
+              <span v-if="$root.recentlyAddedAlbumId === album.id" class="new-album-badge">New</span>
             </div>
-            <div class="card-content">
-              <h3 class="card-title">{{ album.band_name }}</h3>
-              <p class="album-name"><em>{{ album.album_name }}</em></p>
-              <div class="date-section">
-                <p v-if="getReviewDate(album)" class="review-date">
-                  <i class="fas fa-calendar-alt"></i> Reviewed: {{ formatDate(getReviewDate(album)) }}
-                </p>
-                <p v-else class="release-date">
-                  <i class="fas fa-calendar"></i> Released: {{ formatDate(album.release_date) }}
-                </p>
-              </div>
-              <p v-if="album.genre" class="genre">{{ album.genre }}</p>
-              <!-- <div class="card-footer">
-                <p v-if="getReviewSources(album)" class="review-source">
-                  {{ getReviewSources(album) }}
-                </p>
-              </div> -->
+            <div class="album-card-body">
+              <h3 class="album-band" :title="album.band_name">{{ album.band_name }}</h3>
+              <p class="album-title" :title="album.album_name">{{ album.album_name }}</p>
+              <p class="album-genre" :title="album.genre || 'Genre unavailable'">{{ album.genre || 'Genre unavailable' }}</p>
             </div>
           </router-link>
-          <div class="card-actions">
-            <button 
-              class="delete-button" 
-              title="Delete album"
-              @click.stop="confirmDelete(album)"
-            >
-              <i class="fas fa-trash"></i>
-            </button>
+          <div class="album-card-footer">
+            <span class="album-date"
+                  :title="`${getReviewDate(album) ? 'Reviewed' : 'Released'} ${formatDate(getReviewDate(album) || album.release_date)}`">
+              <i class="far fa-calendar" aria-hidden="true"></i>
+              {{ formatDate(getReviewDate(album) || album.release_date) }}
+            </span>
+            <div class="album-card-actions">
+              <a v-if="album.apple_music_url" :href="album.apple_music_url" target="_blank"
+                 rel="noopener noreferrer" class="album-action apple-music-link"
+                 :aria-label="`Open ${album.album_name} in Apple Music`" title="Open in Apple Music">
+                <i class="fab fa-apple" aria-hidden="true"></i>
+              </a>
+              <button class="album-action delete-album" title="Delete album"
+                      :aria-label="`Delete ${album.band_name} — ${album.album_name}`" @click="confirmDelete(album)">
+                <i class="far fa-trash-alt" aria-hidden="true"></i>
+              </button>
+            </div>
           </div>
-        </div>
+        </article>
       </div>
-      
+
       <div ref="infiniteScrollTrigger" class="infinite-scroll-trigger">
         <div v-if="pagination && pagination.page < pagination.pages" class="load-more-indicator">
           <i class="fas fa-arrow-down"></i> Scroll for more albums
@@ -240,7 +215,39 @@ export default {
   setup() {
     const albumsStore = useAlbumsStore()
     const { albums, loading, error, pagination, filters } = storeToRefs(albumsStore)
-    const { fetchAlbums, nextPage, setFilters, clearFilters } = albumsStore
+    const { fetchAlbums, nextPage, setFilters } = albumsStore
+    const searchInput = ref(filters.value.search)
+    let searchTimer
+
+    const submitSearch = () => {
+      clearTimeout(searchTimer)
+      const search = searchInput.value.trim()
+      if (search !== filters.value.search) return setFilters({ search })
+    }
+
+    const clearSearch = () => {
+      clearTimeout(searchTimer)
+      searchInput.value = ''
+      return setFilters({ search: '' })
+    }
+
+    const handleSearchInput = (event) => {
+      clearTimeout(searchTimer)
+      if (event.isComposing) return
+      if (!event.target.value.trim()) {
+        submitSearch()
+      } else {
+        searchTimer = setTimeout(submitSearch, 250)
+      }
+    }
+
+    const clearFilters = () => {
+      clearTimeout(searchTimer)
+      searchInput.value = ''
+      return albumsStore.clearFilters()
+    }
+
+    onBeforeUnmount(() => clearTimeout(searchTimer))
     
     const isLoading = ref(false)
     const isScrapingActive = ref(false)
@@ -613,6 +620,10 @@ export default {
       error,
       pagination,
       filters,
+      searchInput,
+      submitSearch,
+      clearSearch,
+      handleSearchInput,
       cutoffDate,
       isLoading,
       todayFormatted,
@@ -644,278 +655,169 @@ export default {
 </script>
 
 <style scoped>
-.hero {
-  text-align: center;
-  padding: 2rem 1rem;
-  margin-bottom: 1.5rem;
-  background-color: var(--secondary-color);
-  border-radius: 8px;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-  position: relative;
-}
-
-.hero h1 {
-  font-family: var(--font-heading);
-  font-size: 2.75rem;
-  margin-bottom: 1.25rem;
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
-  letter-spacing: -0.02em;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.hero p {
-  font-size: 1.25rem;
-  max-width: 650px;
-  margin: 0 auto 1.75rem;
-  color: var(--light-text);
-  font-weight: 400;
-  line-height: 1.6;
-}
-
-.score-safety-badge {
-  background-color: var(--accent-color);
-  color: white;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin: 1.5rem auto;
-  max-width: 400px;
-  text-align: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-  position: relative;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.score-safety-badge::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0) 100%);
-  pointer-events: none;
-}
-
-.score-safety-badge:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 15px rgba(0, 0, 0, 0.4);
-}
-
-.badge-content {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-}
-
-.days-count {
-  font-size: 3.5rem;
-  font-weight: 700;
-  line-height: 1;
-  font-family: var(--font-heading);
-  text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
-}
-
-.badge-label {
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  max-width: 150px;
-  text-align: left;
-  line-height: 1.3;
-}
-
-.badge-details {
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.3);
-  font-size: 0.9rem;
-}
-
-.album-link {
-  color: white;
-  text-decoration: none;
-  display: block;
-  transition: opacity 0.3s ease;
-}
-
-.album-link:hover {
-  opacity: 0.9;
-}
-
-.album-info {
-  font-weight: 600;
-  margin-bottom: 0.25rem;
-}
-
-.rating-info {
-  font-size: 0.85rem;
-  opacity: 0.9;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-}
-
-.view-icon {
-  opacity: 0;
-  transform: translateX(-5px);
-  transition: opacity 0.3s ease, transform 0.3s ease;
-}
-
-.album-link:hover .view-icon {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.scrape-section {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 1rem;
-}
-
-.filter-group {
-  display: flex;
-  align-items: center;
-}
-
-.filter-group label {
-  margin-right: 0.5rem;
-  color: var(--light-text);
-  font-weight: 500;
-  font-size: 0.95rem;
-}
-
-.filter-group select, 
-.date-input {
-  padding: 0.5rem;
-  border: 1px solid #444;
-  border-radius: 4px;
-  background-color: #222;
-  color: var(--light-text);
-}
-
-.date-filter {
-  display: flex;
-  align-items: center;
-}
-
-.date-filter label {
-  margin-right: 0.5rem;
-  font-weight: 500;
-  color: var(--light-text);
-}
-
-.toggle-label {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  gap: 10px;
-  user-select: none;
-}
-
-.toggle-text {
-  margin-right: 10px;
-  color: var(--light-text);
-  font-weight: 500;
-  font-size: 0.95rem;
-}
-
-.toggle-wrapper {
-  position: relative;
-  display: inline-block;
-}
-
-.toggle-input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-  position: absolute;
-  z-index: 1;
-}
-
-.toggle-container {
-  position: relative;
-  display: inline-block;
-  width: 46px;
-  height: 24px;
+.collection-controls {
+  padding: 1rem;
+  border: 1px solid var(--border-color);
   border-radius: 12px;
-  background-color: #444;
-  transition: background-color 0.3s ease;
+  background: var(--card-bg);
 }
 
-.toggle-switch {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background-color: white;
-  transition: transform 0.3s ease, background-color 0.3s ease;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+.collection-heading, .collection-title, .collection-toolbar, .collection-filters {
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  gap: 0.75rem;
+  min-width: 0;
 }
 
-/* Apple icon styling */
-.apple-icon {
-  color: var(--accent-color);
-  font-size: 14px;
-  opacity: 0;
-  transition: opacity 0.3s ease, color 0.3s ease, transform 0.3s ease;
-  transform: scale(0.5);
+.collection-heading {
+  justify-content: space-between;
+  margin-bottom: 0.875rem;
 }
 
-/* When checked - background color change */
-.toggle-input:checked ~ .toggle-container {
-  background-color: var(--accent-color);
+.collection-title { flex-wrap: wrap; }
+
+.collection-title h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
 }
 
-/* When checked - switch movement */
-.toggle-input:checked ~ .toggle-container .toggle-switch {
-  transform: translateX(22px);
-  background-color: white;
-}
-
-/* Show Apple icon when toggle is on with animation and higher specificity */
-.toggle-label .toggle-input:checked ~ .toggle-container .toggle-switch .apple-icon {
-  opacity: 1 !important;
-  color: var(--accent-color) !important;
-  transform: scale(1) !important;
-}
-
-/* Fix Apple icon visibility in light mode */
-.light-theme .apple-icon {
-  color: white !important;
-}
-
-.light-theme .toggle-label .toggle-input:checked ~ .toggle-container .toggle-switch .apple-icon {
-  color: var(--accent-color) !important;
-}
-
-.sort-info {
-  text-align: center;
-  margin-bottom: 1.25rem;
+.rating-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 0.75rem;
   color: var(--light-text);
-  font-style: italic;
-  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.rating-status i { color: var(--accent-color); font-size: 0.65rem; }
+.rating-status a { color: inherit; }
+.rating-status strong { color: var(--text-color); font-weight: 600; }
+
+.refresh-menu { position: relative; flex-shrink: 0; }
+.refresh-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 38px;
+  padding: 0.4rem 0.65rem;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  list-style: none;
+  color: var(--light-text);
+}
+.refresh-menu summary::-webkit-details-marker { display: none; }
+.refresh-menu summary:hover, .refresh-menu[open] summary { background: var(--input-bg); color: var(--text-color); }
+.refresh-chevron { font-size: 0.6rem; }
+.refresh-menu[open] .refresh-chevron { transform: rotate(180deg); }
+.refresh-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  width: 280px;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 10px 35px rgba(0, 0, 0, 0.25);
+}
+.refresh-panel label { font-size: 0.8rem; margin-bottom: 0.5rem; }
+.refresh-panel .date-input { margin-bottom: 0.875rem; }
+.refresh-panel .compact-check { margin-bottom: 1rem; }
+.refresh-panel .btn { width: 100%; font-size: 0.85rem; }
+
+.album-search { position: relative; flex: 1 1 260px; min-width: 180px; }
+.album-search input {
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0.5rem 2.5rem;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--input-text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.album-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.search-icon { position: absolute; top: 50%; left: 0.875rem; transform: translateY(-50%); font-size: 0.8rem; color: var(--light-text); pointer-events: none; }
+.clear-search {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--light-text);
+  cursor: pointer;
+}
+.collection-filters { gap: 0.5rem; }
+.collection-filters select {
+  width: auto;
+  height: 40px;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--input-text);
+  font: inherit;
+  font-size: 0.8rem;
+}
+.compact-check { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; cursor: pointer; }
+.compact-check input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--accent-color); flex-shrink: 0; }
+.apple-filter { min-height: 40px; padding: 0.4rem 0.65rem; border: 1px solid var(--input-border); border-radius: 8px; font-size: 0.8rem; white-space: nowrap; }
+.apple-filter.is-active { border-color: var(--accent-color); background: var(--input-bg); }
+.reset-filters { height: 40px; padding: 0 0.65rem; background: transparent; border: 0; border-radius: 6px; color: var(--light-text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.reset-filters:disabled { opacity: 0.35; cursor: default; }
+.reset-filters:not(:disabled):hover, .clear-search:hover { background: var(--input-bg); color: var(--text-color); }
+.collection-controls :is(input, select, button, summary, a):focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+
+.collection-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.75rem 0.1rem; color: var(--light-text); font-size: 0.75rem; }
+.collection-meta p { margin: 0; overflow-wrap: anywhere; }
+.collection-meta strong { font-weight: 500; color: var(--text-color); }
+.sort-info { flex-shrink: 0; }
+
+@media (max-width: 960px) {
+  .collection-toolbar { flex-wrap: wrap; }
+  .album-search { flex-basis: 100%; }
+  .collection-filters { flex-wrap: wrap; width: 100%; }
+  .reset-filters { margin-left: auto; }
+}
+
+@media (max-width: 600px) {
+  .collection-controls { padding: 0.75rem; }
+  .collection-heading { align-items: flex-start; }
+  .collection-title { align-items: flex-start; flex-direction: column; gap: 0.375rem; }
+  .collection-title h1 { font-size: 1.25rem; }
+  .rating-status { padding: 0; border: 0; font-size: 0.7rem; }
+  .refresh-menu summary { padding: 0.25rem; font-size: 0.75rem; }
+  .refresh-panel { width: min(280px, calc(100vw - 56px)); }
+  .collection-filters { gap: 0.375rem; }
+  .collection-filters select { flex: 1; }
+  .apple-filter { flex: 1 1 auto; justify-content: center; }
+  .collection-meta { gap: 0.5rem; font-size: 0.7rem; }
 }
 
 .loading-container {
@@ -962,79 +864,81 @@ export default {
   margin-bottom: 2rem;
 }
 
-.grid {
+.album-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: 1rem;
   margin-bottom: 1rem;
 }
 
-.card {
-  background-color: var(--secondary-color);
-  border-radius: 8px;
+.album-card {
+  min-width: 0;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
   overflow: hidden;
-  transition: transform 0.3s ease;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-  position: relative;
+  transition: border-color 160ms ease;
 }
 
-.card:hover {
-  transform: translateY(-5px);
-}
+.album-card:hover { border-color: var(--light-text); }
+.album-card a { color: inherit; text-decoration: none; }
+.album-card-link { display: block; }
+.album-cover { position: relative; aspect-ratio: 1; background: var(--input-bg); overflow: hidden; }
+.album-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-.card a {
-  text-decoration: none;
-  color: inherit;
-}
-
-.card-image {
-  position: relative;
-  overflow: hidden;
-  border-radius: 6px 6px 0 0;
-  height: 200px;
-}
-
-.card-image img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.card:hover .card-image img {
-  transform: scale(1.05);
-}
-
-.album-rating {
+.album-score {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  background-color: rgba(0, 0, 0, 0.8);
-  color: white;
-  font-size: 1.2rem;
+  top: 0.5rem;
+  left: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #17202c;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.album-score strong { font-weight: 750; }
+.album-score i { font-size: 0.65rem; color: #64748b; }
+.album-score-high i { color: #a65b00; }
+.score-scale { font-size: 0.65rem; color: #526071; }
+.album-score-unrated { font-size: 0.7rem; background: #20252d; color: #e2e8f0; }
+.new-album-badge {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  background: #20252d;
+  color: #fff;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 4px;
-  z-index: 2;
 }
 
-.card-content {
-  padding: 1rem;
-}
+.album-card-body { padding: 0.75rem 0.75rem 0.5rem; }
+.album-band, .album-title, .album-genre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album-band { margin: 0 0 0.2rem; font-family: var(--font-sans); font-size: 0.95rem; font-weight: 650; line-height: 1.4; letter-spacing: -0.015em; }
+.album-title { margin: 0 0 0.375rem; font-size: 0.85rem; line-height: 1.4; color: var(--text-color); }
+.album-genre { margin: 0; font-size: 0.7rem; line-height: 1.4; color: var(--light-text); }
+.album-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; padding: 0.25rem 0.5rem 0.5rem 0.75rem; }
+.album-date { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.65rem; color: var(--light-text); white-space: nowrap; }
+.album-card-actions { display: flex; align-items: center; gap: 0.125rem; }
+.album-action { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--light-text); font-size: 0.8rem; cursor: pointer; }
+.album-card .apple-music-link { color: var(--light-text); }
+.album-action:hover { background: var(--input-bg); color: var(--text-color); }
+.delete-album:hover { color: var(--accent-color); }
+.album-card :is(a, button):focus-visible { outline: 2px solid var(--accent-color); outline-offset: -3px; }
 
-.card-title {
-  font-family: var(--font-heading);
-  margin: 0 0 0.5rem;
-  font-size: 1.2rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.album-name {
-  color: var(--light-text);
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-  font-weight: 500;
+@media (max-width: 600px) {
+  .album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
+  .album-card-body { padding: 0.625rem 0.625rem 0.375rem; }
+  .album-band { font-size: 0.85rem; }
+  .album-title { font-size: 0.8rem; }
+  .album-card-footer { padding: 0 0.375rem 0.375rem 0.625rem; flex-wrap: wrap; }
+  .album-card-actions { margin-left: auto; }
 }
 
 .infinite-scroll-trigger {
@@ -1065,73 +969,6 @@ export default {
 @keyframes bounce {
   from { transform: translateY(-3px); }
   to { transform: translateY(3px); }
-}
-
-.date-section {
-  margin: 0.5rem 0;
-  padding: 0.25rem 0;
-  border-top: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-}
-
-.review-date, .release-date {
-  font-size: 0.9rem;
-  color: var(--light-text);
-  margin-bottom: 0.25rem;
-  display: block;
-}
-
-.light-theme .review-date,
-.light-theme .release-date {
-  color: rgba(0, 0, 0, 0.7);
-  font-weight: 500;
-}
-
-.review-date {
-  color: #ffffff;
-  font-weight: 500;
-}
-
-.light-theme .review-date {
-  color: rgba(0, 0, 0, 0.85);
-}
-
-.genre {
-  color: var(--light-text);
-  font-size: 0.9rem;
-  margin: 0.5rem 0;
-}
-
-.light-theme .genre {
-  color: rgba(0, 0, 0, 0.7);
-}
-
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-
-.rating {
-  font-weight: 600;
-  font-size: 1.2rem;
-  color: var(--text-color);
-}
-
-.light-theme .rating {
-  color: rgba(0, 0, 0, 0.85);
-  font-weight: 700;
-}
-
-.review-source {
-  font-size: 0.85rem;
-  color: var(--light-text);
-  font-style: italic;
-}
-
-.light-theme .review-source {
-  color: rgba(0, 0, 0, 0.6);
 }
 
 .about-section {
@@ -1209,29 +1046,14 @@ export default {
   font-size: 1.1rem;
 }
 
-.light-theme .hero {
-  background-color: var(--card-bg);
-  border: 1px solid var(--border-color);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-}
 
 .light-theme .band-name,
 .light-theme .date-added {
   color: rgba(0, 0, 0, 0.7);
 }
 
-.light-theme .score-safety-badge {
-  box-shadow: 0 4px 12px rgba(230, 57, 70, 0.2);
-}
 
-.light-theme .filter-group label {
-  color: rgba(0, 0, 0, 0.85);
-}
 
-.light-theme .sort-info {
-  color: rgba(0, 0, 0, 0.65);
-  font-weight: 500;
-}
 
 .light-theme .date-input {
   background-color: white;
@@ -1239,25 +1061,10 @@ export default {
   color: rgba(0, 0, 0, 0.9);
 }
 
-.light-theme .toggle-text {
-  color: rgba(0, 0, 0, 0.75);
-}
 
 .light-theme .year-filter {
   background-color: #f5f5f5;
   color: rgba(0, 0, 0, 0.85);
-}
-
-.light-theme .card-new {
-  animation: highlight-new-light 5s ease;
-}
-
-@keyframes highlight-new-light {
-  0%, 20% { box-shadow: 0 0 0 2px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.1); }
-  40% { box-shadow: 0 0 0 0 #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.07); }
-  60% { box-shadow: 0 0 0 2px #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.1); }
-  80% { box-shadow: 0 0 0 0 #d32f2f, 0 4px 12px rgba(0, 0, 0, 0.07); }
-  100% { box-shadow: 0 0 0 0 transparent, 0 4px 12px rgba(0, 0, 0, 0.07); }
 }
 
 .date-input, .filter-select {
@@ -1277,238 +1084,6 @@ export default {
   background-repeat: no-repeat;
   background-position: right 0.7rem center;
   background-size: 1em;
-}
-
-/* Ice effect for cold-rated albums (rating <= 2.0) */
-.card-cold {
-  position: relative;
-  overflow: hidden;
-  border: none !important;
-  box-shadow: 0 0 15px 2px rgba(116, 215, 255, 0.6) !important;
-  animation: iceShimmer 3s ease-in-out infinite, iceShiver 0.5s linear infinite;
-}
-
-.card-cold::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, 
-    rgba(116, 215, 255, 0.2), 
-    rgba(164, 226, 255, 0.7), 
-    rgba(116, 215, 255, 0.2)
-  );
-  background-size: 200% 100%;
-  animation: fireGradientMove 4s ease infinite;
-  z-index: 1;
-}
-
-.card-cold::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, 
-    rgba(116, 215, 255, 0.2), 
-    rgba(164, 226, 255, 0.7), 
-    rgba(116, 215, 255, 0.2)
-  );
-  background-size: 200% 100%;
-  animation: fireGradientMove 4s ease infinite reverse;
-  z-index: 1;
-}
-
-.card-cold .card-content {
-  position: relative;
-  background: radial-gradient(
-    circle at bottom left,
-    rgba(164, 226, 255, 0.1),
-    transparent 50%
-  );
-}
-
-/* Flame effect for hot-rated albums (rating >= 4.0) */
-.card-hot {
-  position: relative;
-  overflow: hidden;
-  border: none !important;
-  box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7);
-  animation: fireFlicker 3s infinite alternate;
-}
-
-.card-hot::before,
-.card-hot::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 6px;
-  background: linear-gradient(90deg, rgba(255, 140, 0, 0.7), rgba(255, 69, 0, 0.9), rgba(255, 140, 0, 0.7));
-  background-size: 200% 100%;
-  animation: fireGradientMove 4s ease infinite;
-}
-
-.card-hot::before {
-  top: 0;
-}
-
-.card-hot::after {
-  bottom: 0;
-}
-
-.card-hot .card-content {
-  position: relative;
-  background: radial-gradient(
-    circle at bottom right,
-    rgba(255, 143, 63, 0.1),
-    transparent 50%
-  );
-}
-
-.card-hot .rating {
-  font-weight: 600;
-  position: relative;
-  display: inline-block;
-  padding: 2px 8px;
-}
-
-.card-hot .rating::after {
-  content: "🔥";
-  position: absolute;
-  right: -1em;
-  top: 0.5em;
-  font-size: 14px;
-  animation: fireEmoji 1s ease-in-out infinite;
-  transform-origin: center;
-}
-
-.card-cold .rating {
-  font-weight: 600;
-  position: relative;
-  display: inline-block;
-  padding: 2px 8px;
-}
-
-.card-cold .rating::after {
-  content: "❄️";
-  position: absolute;
-  right: -1em;
-  top: 0.5em;
-  font-size: 14px;
-  animation: iceEmoji 1.5s ease-in-out infinite;
-  transform-origin: center;
-}
-
-.apple-music-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  background-color: rgba(0, 0, 0, 0.7);
-  color: white;
-  font-size: 1rem;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  z-index: 2;
-  transition: transform 0.2s ease, background-color 0.2s ease;
-}
-
-.apple-music-badge:hover {
-  transform: scale(1.2);
-  background-color: rgba(0, 0, 0, 0.9);
-}
-
-.apple-music-badge i {
-  margin: 0;
-  color: white !important;
-}
-
-/* Add specific light theme styling to ensure Apple Music badge remains visible */
-.light-theme .apple-music-badge {
-  background-color: var(--accent-color);
-}
-
-.light-theme .apple-music-badge:hover {
-  background-color: var(--accent-color-hover);
-}
-
-/* Animation keyframes */
-@keyframes fireFlicker {
-  0% { box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7); }
-  25% { box-shadow: 0 0 12px 3px rgba(255, 165, 0, 0.8); }
-  50% { box-shadow: 0 0 8px 1px rgba(255, 165, 0, 0.6); }
-  75% { box-shadow: 0 0 11px 3px rgba(255, 165, 0, 0.75); }
-  100% { box-shadow: 0 0 10px 2px rgba(255, 165, 0, 0.7); }
-}
-
-@keyframes fireGradientMove {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-@keyframes iceShimmer {
-  0% { opacity: 0.7; }
-  50% { opacity: 0.9; }
-  100% { opacity: 0.7; }
-}
-
-@keyframes iceShiver {
-  0% { transform: translateX(0) translateY(0); }
-  25% { transform: translateX(1px) translateY(-1px); }
-  50% { transform: translateX(0) translateY(0); }
-  75% { transform: translateX(-1px) translateY(1px); }
-  100% { transform: translateX(0) translateY(0); }
-}
-
-@keyframes fireEmoji {
-  0% { transform: scale(1) rotate(0deg); }
-  25% { transform: scale(1.1) rotate(5deg); }
-  50% { transform: scale(1) rotate(0deg); }
-  75% { transform: scale(1.1) rotate(-5deg); }
-  100% { transform: scale(1) rotate(0deg); }
-}
-
-@keyframes iceEmoji {
-  0% { transform: scale(1) rotate(0deg); opacity: 0.8; }
-  50% { transform: scale(1.1) rotate(10deg); opacity: 1; }
-  100% { transform: scale(1) rotate(0deg); opacity: 0.8; }
-}
-
-/* Delete Button Styles */
-.card-actions {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  z-index: 10;
-}
-
-.delete-button {
-  background-color: rgba(0, 0, 0, 0.6);
-  color: white;
-  border: none;
-  border-radius: 50%;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.2s, transform 0.2s;
-  opacity: 0.7;
-}
-
-.delete-button:hover {
-  background-color: rgba(220, 53, 69, 0.8);
-  transform: scale(1.1);
-  opacity: 1;
 }
 
 /* Confirmation Modal Styles */
@@ -1566,70 +1141,6 @@ export default {
   margin-top: 0.5rem;
 }
 
-.new-album-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  background-color: #c20000;
-  color: white;
-  font-size: 0.75rem;
-  padding: 4px 8px;
-  font-weight: 600;
-  border-radius: 4px;
-  z-index: 2;
-  animation: pulse 2s infinite;
-}
-
-/* Animation for new albums */
-.card-new {
-  animation: highlight-new 5s ease;
-  position: relative;
-  z-index: 2;
-}
-
-@keyframes highlight-new {
-  0% {
-    box-shadow: 0 0 0px rgba(194, 0, 0, 0);
-    transform: scale(1);
-  }
-  10% {
-    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
-    transform: scale(1.03);
-  }
-  20% {
-    box-shadow: 0 0 20px rgba(194, 0, 0, 0.6);
-    transform: scale(1.02);
-  }
-  30% {
-    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
-    transform: scale(1.03);
-  }
-  40% {
-    box-shadow: 0 0 20px rgba(194, 0, 0, 0.6);
-    transform: scale(1.02);
-  }
-  50% {
-    box-shadow: 0 0 30px rgba(194, 0, 0, 0.8);
-    transform: scale(1.03);
-  }
-  100% {
-    box-shadow: 0 0 0px rgba(194, 0, 0, 0);
-    transform: scale(1);
-  }
-}
-
-@keyframes pulse {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.1);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
 .light-theme .year-filter, 
 .light-theme select,
 .light-theme .filter-select {
@@ -1650,4 +1161,4 @@ export default {
   font-family: var(--font-sans);
   width: 100%;
 }
-</style> 
+</style>

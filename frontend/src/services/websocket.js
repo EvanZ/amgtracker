@@ -16,7 +16,7 @@ const isConnecting = ref(false)
 
 // Get the base URL from API URL (replacing http with ws and removing trailing slash)
 const getWebSocketUrl = () => {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
   return apiUrl.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws'
 }
 

@@ -289,11 +289,24 @@ class Database:
             logger.error(f"Error getting song by album and track: {e}")
             return None
 
-    def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None):
+    @staticmethod
+    def _filter_search(query, search):
+        """Match a literal, case-insensitive substring in either album field."""
+        term = (search or '').strip()
+        if term:
+            pattern = '%' + term.replace('/', '//').replace('%', '/%').replace('_', '/_') + '%'
+            query = query.filter(
+                Album.band_name.ilike(pattern, escape='/') |
+                Album.album_name.ilike(pattern, escape='/')
+            )
+        return query
+
+    def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None, search=None):
         """Get a list of albums with optional filtering."""
         try:
             # Base query for albums
             query = self.session.query(Album)
+            query = self._filter_search(query, search)
             
             if genre:
                 # Check both legacy genre field and new genres relationship
@@ -380,11 +393,12 @@ class Database:
         album = self.session.query(Album).filter(Album.apple_music_id == apple_music_id).first()
         return album
 
-    def count_albums(self, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None):
+    def count_albums(self, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None, search=None):
         """Count total number of albums with optional filtering."""
         try:
             # Base query for counting albums
             query = self.session.query(func.count(Album.id))
+            query = self._filter_search(query, search)
             
             if genre:
                 # Check both legacy genre field and new genres relationship
@@ -699,4 +713,4 @@ class Database:
             raise e
 
 # Create a global database instance
-db = Database() 
+db = Database()

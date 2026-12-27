@@ -23,3 +23,42 @@ __pycache__
 *.bmp
 *.tiff
 *.ico
+
+# Required JavaScript manifests and reproducible installs
+!package.json
+!package-lock.json
+!frontend/package.json
+!frontend/package-lock.json
+
+# Credentials and machine-local configuration
+.env.*
+!.env.example
+keys/
+*.p8
+*.pem
+.aws/
+.cursor/
+.codex/
+.agents/
+.local-backups/
+
+# Generated data, artwork, and local build output
+covers/
+generated_covers/
+frontend/dist/
+test_output/
+*.db
+*.db-*
+*.duckdb
+*.duckdb.*
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.gz
+*.bak
+.DS_Store
+.artenv/
+.pytest_cache/
+musickit_token.html
+backend/review_sample.html
+warbringer_review.html

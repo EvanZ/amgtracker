@@ -29,6 +29,13 @@ except ImportError as e:
     logger.error(f"Failed to import database or Apple Music client: {e}")
     sys.exit(1)
 
+# Determine API base URL (honors API_URL, then API_HOST/API_PORT, then defaults)
+API_BASE_URL = os.getenv(
+    "API_URL",
+    f"http://{os.getenv('API_HOST', 'localhost')}:{os.getenv('API_PORT', '8080')}"
+).rstrip("/")
+
+
 class MetalAlbumPipeline:
     """
     Pipeline for processing metal album items.
@@ -521,7 +528,7 @@ class MetalAlbumPipeline:
                 logger.error(traceback.format_exc())
             
             # Use the HTTP endpoint instead of direct WebSocket access
-            api_url = "http://localhost:8000/notifications/send"
+            api_url = f"{API_BASE_URL}/notifications/send"
             payload = {
                 "type": "new_album",
                 "album_id": album_id,
@@ -554,7 +561,7 @@ class MetalAlbumPipeline:
         """Send a notification that scraping has finished."""
         try:
             # Use the HTTP endpoint for notifications
-            api_url = "http://localhost:8000/notifications/send"
+            api_url = f"{API_BASE_URL}/notifications/send"
             
             # Calculate duration
             duration_seconds = 0

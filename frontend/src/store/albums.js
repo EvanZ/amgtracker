@@ -7,6 +7,7 @@ export const useAlbumsStore = defineStore('albums', {
     currentAlbum: null,
     loading: false,
     error: null,
+    albumsRequestId: 0,
     pagination: {
       page: 1,
       size: 20,
@@ -14,6 +15,7 @@ export const useAlbumsStore = defineStore('albums', {
       pages: 0
     },
     filters: {
+      search: '',
       genre: null,
       year: null,
       review_source: null,
@@ -38,13 +40,15 @@ export const useAlbumsStore = defineStore('albums', {
   
   actions: {
     async fetchAlbums() {
+      const requestId = ++this.albumsRequestId
       this.loading = true
       this.error = null
       
       try {
         const { page, size } = this.pagination
-        const { genre, year, review_source, hasAppleMusic, min_rating } = this.filters
+        const { genre, year, review_source, hasAppleMusic, min_rating, search } = this.filters
         const filters = {}
+        if (search?.trim()) filters.search = search.trim()
         
         if (genre) filters.genre = genre
         if (year) filters.year = year
@@ -59,6 +63,8 @@ export const useAlbumsStore = defineStore('albums', {
         
         console.log('Fetching albums with:', { page, size, filters })
         const response = await albumsApi.getAlbums(page, size, filters)
+        // A previous search or page request must not replace newer results.
+        if (requestId !== this.albumsRequestId) return
         console.log('API response:', response)
         
         // Ensure genre info is present in each album
@@ -123,6 +129,7 @@ export const useAlbumsStore = defineStore('albums', {
           pages: response.pages
         }
       } catch (error) {
+        if (requestId !== this.albumsRequestId) return
         this.error = error.message || 'Failed to fetch albums'
         console.error('Error in fetchAlbums:', error)
         console.error('Error details:', {
@@ -132,7 +139,7 @@ export const useAlbumsStore = defineStore('albums', {
           message: error.message
         })
       } finally {
-        this.loading = false
+        if (requestId === this.albumsRequestId) this.loading = false
       }
     },
     
@@ -241,11 +248,13 @@ export const useAlbumsStore = defineStore('albums', {
     setFilters(filters) {
       this.filters = { ...this.filters, ...filters }
       this.pagination.page = 1  // Reset to first page when filters change
-      this.fetchAlbums()
+      this.albums = []
+      return this.fetchAlbums()
     },
     
     clearFilters() {
       this.filters = {
+        search: '',
         genre: null,
         year: null,
         review_source: null,
@@ -253,7 +262,8 @@ export const useAlbumsStore = defineStore('albums', {
         min_rating: null
       }
       this.pagination.page = 1
-      this.fetchAlbums()
+      this.albums = []
+      return this.fetchAlbums()
     }
   }
-}) 
+})

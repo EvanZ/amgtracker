@@ -512,7 +512,7 @@ nav a.router-link-active {
 
 main {
   flex: 1;
-  padding: 2rem;
+  padding: 1.25rem 2rem;
   width: 100%;
   max-width: 1400px;
   margin: 0 auto;
@@ -646,9 +646,10 @@ footer {
 
 .app-header {
   background-color: var(--header-bg);
-  padding: 1.5rem;
+  padding: 0.625rem 2rem;
   border-bottom: 1px solid var(--border-color);
   display: flex;
+  flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
@@ -660,7 +661,7 @@ footer {
 
 .header-title {
   font-family: var(--font-heading);
-  font-size: 1.5rem;
+  font-size: 1.125rem;
   font-weight: 700;
   color: var(--text-color);
   text-decoration: none;
@@ -675,7 +676,7 @@ footer {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem;
 }
 
 .theme-toggle {
@@ -806,4 +807,12 @@ body {
 .nav-link svg {
   margin-right: 0.5rem;
 }
-</style> 
+
+@media (max-width: 600px) {
+  .app-header { padding: 0.5rem 1rem; gap: 0.5rem; }
+  .header-title { font-size: 0.95rem; }
+  .header-actions { gap: 0.25rem; }
+  .nav-link { padding: 0.5rem; font-size: 0.8rem; }
+  .theme-toggle { width: 34px; height: 34px; font-size: 1rem; }
+}
+</style>

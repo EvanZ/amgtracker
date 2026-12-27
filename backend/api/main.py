@@ -154,7 +154,8 @@ async def get_albums(
     year: Optional[int] = Query(None, description="Filter by release year"),
     review_source: Optional[str] = Query(None, description="Filter by review source"),
     hasAppleMusic: Optional[str] = Query(None, description="Filter albums with Apple Music entries"),
-    min_rating: Optional[float] = Query(None, description="Filter albums with minimum rating")
+    min_rating: Optional[float] = Query(None, description="Filter albums with minimum rating"),
+    search: Optional[str] = Query(None, description="Search band names or album titles")
 ):
     """Get paginated list of albums with optional filtering."""
     try:
@@ -173,7 +174,7 @@ async def get_albums(
         # Get total count for pagination
         try:
             total = db.count_albums(genre=genre, year=year, review_source=review_source, 
-                                   has_apple_music=has_apple_music, min_rating=min_rating)
+                                   has_apple_music=has_apple_music, min_rating=min_rating, search=search)
             logger.info(f"Count successful: {total} albums found")
         except Exception as count_error:
             logger.error(f"Error counting albums: {str(count_error)}")
@@ -183,7 +184,7 @@ async def get_albums(
         try:
             albums = db.get_albums(limit=size, offset=offset, genre=genre, year=year, 
                                   review_source=review_source, has_apple_music=has_apple_music,
-                                  min_rating=min_rating)
+                                  min_rating=min_rating, search=search)
             logger.info(f"Retrieved {len(albums)} albums")
         except Exception as get_error:
             logger.error(f"Error getting albums: {str(get_error)}")
@@ -512,5 +513,5 @@ async def send_notification(data: Dict[str, Any]):
 if __name__ == "__main__":
     import uvicorn
     host = os.getenv("API_HOST", "localhost")
-    port = int(os.getenv("API_PORT", "8000"))
-    uvicorn.run("main:app", host=host, port=port, reload=True) 
+    port = int(os.getenv("API_PORT", "8080"))
+    uvicorn.run("main:app", host=host, port=port, reload=True)
