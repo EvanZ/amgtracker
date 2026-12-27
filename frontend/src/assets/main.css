@@ -156,3 +156,21 @@ label {
     gap: 1rem;
   }
 } 
+/* Native select popups do not consistently inherit translucent app backgrounds.
+   Give both the closed control and its option list an explicit color scheme. */
+.app select {
+  color-scheme: dark;
+}
+.app select option,
+.app select optgroup {
+  background-color: #242424;
+  color: #f5f5f5;
+}
+.app.light-theme select {
+  color-scheme: light;
+}
+.app.light-theme select option,
+.app.light-theme select optgroup {
+  background-color: #ffffff;
+  color: #202020;
+}

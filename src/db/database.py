@@ -1,716 +1,227 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, Date, DateTime, ForeignKey, inspect, extract, UniqueConstraint, distinct, func, Table, text
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, relationship
-from datetime import datetime
-import os
-import requests
-import logging
-import shutil
-import sys
-import traceback
-import getpass
+"""Catalog queries over S3 Parquet; serialized in-memory staging for mutations."""
+import functools
+import threading
+import time
+from datetime import date, datetime, timezone
+from src.db.schema import SCHEMAS, create_tables, validate
+from src.db.storage import S3Catalog, connect
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
-# Get the system username only as a fallback
-SYSTEM_USERNAME = getpass.getuser()
+def rows(conn, sql, params=()):
+    result = conn.execute(sql, params)
+    names = [column[0] for column in result.description]
+    return [dict(zip(names, row)) for row in result.fetchall()]
 
-# Try to load environment variables from .env file, explicitly overriding any existing variables
-try:
-    from dotenv import load_dotenv
-    # Use override=True to ensure .env values take precedence over existing environment variables
-    load_dotenv(override=True)
-    logger.info("Loaded environment variables from .env file with override=True")
-except ImportError:
-    logger.info("python-dotenv not installed, using environment variables directly")
-    
-# Use environment variables with appropriate defaults
-DB_USER = os.getenv('DB_USER', SYSTEM_USERNAME)  # Default to system username as fallback
-DB_PASSWORD = os.getenv('DB_PASSWORD', '')  # Default to empty password
-DB_HOST = os.getenv('DB_HOST', 'localhost')
-DB_PORT = os.getenv('DB_PORT', '5432')
-DB_NAME = os.getenv('DB_NAME', 'metal_albums_db')  # Default database name
 
-# Log connection details
-logger.info(f"Database connection settings from environment:")
-logger.info(f"  DB_USER: {DB_USER}" + (" (from .env)" if DB_USER == 'evanzamir' else " (from environment or default)"))
-logger.info(f"  DB_HOST: {DB_HOST}")
-logger.info(f"  DB_PORT: {DB_PORT}")
-logger.info(f"  DB_NAME: {DB_NAME}")
+def synchronized(fn):
+    @functools.wraps(fn)
+    def call(self, *args, **kwargs):
+        with self.lock:
+            self.refresh()
+            return fn(self, *args, **kwargs)
+    return call
 
-# Create the SQLAlchemy engine with proper credentials
-DATABASE_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-logger.info(f"Connecting to PostgreSQL database at {DB_HOST}:{DB_PORT}/{DB_NAME}")
-
-try:
-    engine = create_engine(DATABASE_URL)
-    # Test the connection
-    with engine.connect() as conn:
-        conn.execute(text("SELECT 1"))
-    logger.info("Successfully connected to PostgreSQL database")
-except Exception as e:
-    logger.error(f"Failed to connect to PostgreSQL database: {e}")
-    logger.error("Connection details:")
-    logger.error(f"  DB_USER: {DB_USER}")
-    logger.error(f"  DB_PASSWORD: {'*' * 8}")
-    logger.error(f"  DB_HOST: {DB_HOST}")
-    logger.error(f"  DB_PORT: {DB_PORT}")
-    logger.error(f"  DB_NAME: {DB_NAME}")
-    logger.error(f"  DATABASE_URL: {'*' * 8}ql://{'*' * 8}:{'*' * 8}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
-    logger.error("Stack trace:")
-    logger.error(traceback.format_exc())
-    logger.error("Please check your PostgreSQL configuration and ensure the server is running.")
-    sys.exit(1)
-
-# Create a base class for declarative models
-Base = declarative_base()
-
-# Define the many-to-many relationship table between albums and genres
-album_genres = Table(
-    'album_genres',
-    Base.metadata,
-    Column('album_id', Integer, ForeignKey('albums.id'), primary_key=True),
-    Column('genre_id', Integer, ForeignKey('genres.id'), primary_key=True)
-)
-
-class Genre(Base):
-    __tablename__ = 'genres'
-    
-    id = Column(Integer, primary_key=True)
-    name = Column(String(100), nullable=False, unique=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'name': self.name
-        }
-
-class Song(Base):
-    __tablename__ = 'songs'
-
-    id = Column(Integer, primary_key=True)
-    album_id = Column(Integer, ForeignKey('albums.id'))
-    track_number = Column(Integer)
-    disc_number = Column(Integer, default=1)  # New field for multi-disc albums
-    title = Column(String, nullable=False)
-    duration = Column(Integer)  # Duration in milliseconds
-    apple_music_id = Column(String(100))  # New field for Apple Music track ID
-    preview_url = Column(String)  # New field for track preview URL
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'track_number': self.track_number,
-            'disc_number': self.disc_number,
-            'title': self.title,
-            'duration': self.duration,
-            'duration_formatted': self.format_duration(),
-            'preview_url': self.preview_url,
-            'apple_music_id': self.apple_music_id
-        }
-        
-    def format_duration(self):
-        """Format duration in milliseconds to MM:SS format."""
-        if not self.duration:
-            return None
-            
-        # Convert milliseconds to seconds
-        total_seconds = self.duration // 1000
-        minutes = total_seconds // 60
-        seconds = total_seconds % 60
-        
-        return f"{minutes}:{seconds:02d}"
-
-class Review(Base):
-    __tablename__ = 'reviews'
-
-    id = Column(Integer, primary_key=True)
-    album_id = Column(Integer, ForeignKey('albums.id'))
-    source = Column(String, nullable=False)
-    author = Column(String)
-    rating = Column(Float)
-    review_text = Column(String)
-    review_url = Column(String)
-    review_date = Column(Date)
-    external_review_id = Column(String)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'source': self.source,
-            'author': self.author,
-            'rating': self.rating,
-            'review_text': self.review_text,
-            'review_url': self.review_url,
-            'review_date': self.review_date.isoformat() if self.review_date else None,
-            'external_review_id': self.external_review_id
-        }
-
-class Album(Base):
-    __tablename__ = 'albums'
-    
-    # Add unique constraint to band_name + album_name combination
-    __table_args__ = (
-        UniqueConstraint('band_name', 'album_name', name='uq_band_album'),
-    )
-
-    id = Column(Integer, primary_key=True)
-    band_name = Column(String, nullable=False)
-    album_name = Column(String, nullable=False)
-    release_date = Column(Date)
-    genre = Column(String)  # Single genre string (legacy)
-    album_art_url = Column(String)  # URL to album art from Apple Music
-    local_art_path = Column(String)  # Path to locally saved album art
-    apple_music_url = Column(String)  # URL to album on Apple Music
-    apple_music_id = Column(String(100))  # Apple Music album ID
-    apple_music_artist_id = Column(String(100))  # Apple Music artist ID
-    total_runtime = Column(Integer)  # Total album runtime in milliseconds
-    track_count = Column(Integer)  # Number of tracks
-    copyright = Column(String)  # Copyright information
-    record_label = Column(String)  # Record label
-    embed_code = Column(String)  # Apple Music embed code
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    songs = relationship("Song", backref="album", cascade="all, delete-orphan", order_by="Song.track_number")
-    reviews = relationship("Review", backref="album", cascade="all, delete-orphan")
-    genres = relationship("Genre", secondary=album_genres, backref="albums")
-
-    def to_dict(self):
-        return {
-            'id': self.id,
-            'band_name': self.band_name,
-            'album_name': self.album_name,
-            'release_date': self.release_date.isoformat() if self.release_date else None,
-            'genre': self.genre,
-            'genres': [genre.to_dict() for genre in self.genres],
-            'album_art_url': self.album_art_url,
-            'local_art_path': self.local_art_path,
-            'apple_music_url': self.apple_music_url,
-            'apple_music_id': self.apple_music_id,
-            'total_runtime': self.total_runtime,
-            'total_runtime_formatted': self.format_total_runtime(),
-            'track_count': self.track_count,
-            'copyright': self.copyright,
-            'record_label': self.record_label,
-            'embed_code': self.embed_code,
-            'songs': [song.to_dict() for song in self.songs],
-            'reviews': [review.to_dict() for review in self.reviews],
-            'created_at': self.created_at.isoformat(),
-            'updated_at': self.updated_at.isoformat()
-        }
-
-    def to_details_dict(self):
-        details = self.to_dict()
-        details['song_count'] = len(self.songs)
-        if self.reviews:
-            ratings = [r.rating for r in self.reviews if r.rating is not None]
-            details['avg_rating'] = sum(ratings) / len(ratings) if ratings else None
-            
-            # Add review sources to the dictionary
-            review_sources = [r.source for r in self.reviews]
-            details['review_sources'] = review_sources
-        else:
-            details['avg_rating'] = None
-            details['review_sources'] = []
-        return details
-        
-    def format_total_runtime(self):
-        """Format total runtime in milliseconds to HH:MM:SS format."""
-        if not self.total_runtime:
-            return None
-            
-        # Convert milliseconds to seconds
-        total_seconds = self.total_runtime // 1000
-        hours = total_seconds // 3600
-        minutes = (total_seconds % 3600) // 60
-        seconds = total_seconds % 60
-        
-        if hours > 0:
-            return f"{hours}:{minutes:02d}:{seconds:02d}"
-        else:
-            return f"{minutes}:{seconds:02d}"
-
-# Create all tables
-Base.metadata.create_all(engine)
-
-# Create a session factory
-Session = sessionmaker(bind=engine)
 
 class Database:
-    def __init__(self):
-        self.session = Session()
+    def __init__(self, storage=None, records=None):
+        self.lock = threading.RLock()
+        self.conn = connect()
+        self.storage = storage if records is None else None
+        self.manifest = None
+        self.etag = None
+        self.refreshed_at = 0
+        if records is not None:
+            create_tables(self.conn)
+            for table, items in records.items():
+                for item in items:
+                    insert(self.conn, table, item, preserve_id=True)
+        else:
+            self.storage = storage or S3Catalog()
+            self.refresh(force=True)
 
-    def __del__(self):
-        self.session.close()
+    def refresh(self, force=False):
+        if not self.storage or (not force and time.monotonic()-self.refreshed_at < 30):
+            return
+        manifest, etag = self.storage.read_pointer()
+        if not manifest:
+            raise RuntimeError('Import the S3 catalog before starting the API')
+        if etag != self.etag or force:
+            self.storage.load_views(self.conn, manifest)
+            self.manifest, self.etag = manifest, etag
+        # Temporary instance-role credentials are renewed, never persisted.
+        self.storage.configure(self.conn)
+        self.refreshed_at = time.monotonic()
 
-    def refresh_metadata(self):
-        """Refresh SQLAlchemy's cached metadata to reflect any schema changes."""
-        Base.metadata.reflect(engine, extend_existing=True)
-        return True
-
-    def list_tables(self):
-        """Return a list of table names in the database."""
-        inspector = inspect(engine)
-        return inspector.get_table_names()
-
-    def get_album_by_band_and_name(self, band_name, album_name):
-        """Get an album by band name and album name."""
-        try:
-            album = self.session.query(Album).filter(
-                Album.band_name == band_name,
-                Album.album_name == album_name
-            ).first()
-            return album.to_dict() if album else None
-        except Exception as e:
-            logger.error(f"Error getting album by band and name: {e}")
-            return None
-    
-    def get_song_by_album_and_track(self, album_id, track_number):
-        """Get a song by album ID and track number."""
-        try:
-            song = self.session.query(Song).filter(
-                Song.album_id == album_id,
-                Song.track_number == track_number
-            ).first()
-            return song.to_dict() if song else None
-        except Exception as e:
-            logger.error(f"Error getting song by album and track: {e}")
-            return None
+    def close(self):
+        self.conn.close()
 
     @staticmethod
-    def _filter_search(query, search):
-        """Match a literal, case-insensitive substring in either album field."""
-        term = (search or '').strip()
-        if term:
-            pattern = '%' + term.replace('/', '//').replace('%', '/%').replace('_', '/_') + '%'
-            query = query.filter(
-                Album.band_name.ilike(pattern, escape='/') |
-                Album.album_name.ilike(pattern, escape='/')
-            )
-        return query
+    def filters(genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None, search=None):
+        clauses, params = [], []
+        if search and search.strip():
+            clauses.append('(contains(lower(a.band_name), lower(?)) OR contains(lower(a.album_name), lower(?)))')
+            params += [search.strip(), search.strip()]
+        if genre:
+            clauses.append('(contains(lower(a.genre),lower(?)) OR EXISTS (SELECT 1 FROM album_genres ag JOIN genres g ON g.id=ag.genre_id WHERE ag.album_id=a.id AND contains(lower(g.name),lower(?))))')
+            params += [genre,genre]
+        if year:
+            clauses.append('year(a.release_date)=?');params.append(year)
+        if review_source:
+            clauses.append('EXISTS (SELECT 1 FROM reviews r WHERE r.album_id=a.id AND r.source=?)');params.append(review_source)
+        if has_apple_music:
+            clauses.append("a.apple_music_id IS NOT NULL AND a.apple_music_id<>''")
+        if min_rating is not None:
+            clauses.append('(SELECT avg(rating) FROM reviews r WHERE r.album_id=a.id)>=?');params.append(min_rating)
+        return (' AND '.join(clauses) or 'true'), params
 
-    def get_albums(self, limit=20, offset=0, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None, search=None):
-        """Get a list of albums with optional filtering."""
-        try:
-            # Base query for albums
-            query = self.session.query(Album)
-            query = self._filter_search(query, search)
-            
-            if genre:
-                # Check both legacy genre field and new genres relationship
-                genre_albums = self.session.query(Album.id).join(
-                    Album.genres).filter(Genre.name.ilike(f'%{genre}%')
-                ).subquery()
-                
-                query = query.filter(
-                    (Album.genre.ilike(f'%{genre}%')) | 
-                    (Album.id.in_(genre_albums))
-                )
-            
-            if year:
-                query = query.filter(extract('year', Album.release_date) == year)
-            
-            if review_source:
-                # First get the IDs of albums with the specified review source
-                album_ids_subquery = self.session.query(Review.album_id)\
-                    .filter(Review.source == review_source)\
-                    .distinct()\
-                    .subquery()
-                
-                # Then filter albums by these IDs
-                query = query.filter(Album.id.in_(album_ids_subquery))
-            
-            # Filter for albums with Apple Music ID if requested
-            if has_apple_music is True:
-                query = query.filter(Album.apple_music_id.isnot(None))
-                logger.info("Filtering albums to include only those with Apple Music ID")
-            
-            # Filter for albums with minimum rating if requested
-            if min_rating is not None:
-                # Create a subquery that calculates average ratings
-                avg_ratings = self.session.query(
-                    Review.album_id,
-                    func.avg(Review.rating).label('avg_rating')
-                ).filter(Review.rating.isnot(None))\
-                .group_by(Review.album_id)\
-                .having(func.avg(Review.rating) >= min_rating)\
-                .subquery()
-                
-                # Join with our album query
-                query = query.join(
-                    avg_ratings,
-                    Album.id == avg_ratings.c.album_id
-                )
-                
-                logger.info(f"Filtering albums to include only those with average rating >= {min_rating}")
-            
-            # Create a subquery to get the most recent review date for each album
-            latest_review_dates = self.session.query(
-                Review.album_id,
-                func.max(Review.review_date).label('latest_review_date')
-            ).group_by(Review.album_id).subquery()
-            
-            # Join with our album query
-            query = query.outerjoin(
-                latest_review_dates,
-                Album.id == latest_review_dates.c.album_id
-            )
-            
-            # Order by latest review date first (nulls last), then by release date
-            query = query.order_by(
-                latest_review_dates.c.latest_review_date.desc().nullsfirst(),
-                Album.release_date.desc()
-            )
-            
-            logger.info(f"Final SQL query: {str(query)}")
-            albums = query.offset(offset).limit(limit).all()
-            return [album.to_details_dict() for album in albums]
-        except Exception as e:
-            logger.error(f"Error in get_albums: {str(e)}")
-            logger.error(f"Error details: {e.__class__.__name__}")
-            logger.error(f"Stack trace: {traceback.format_exc()}")
-            raise
+    @synchronized
+    def count_albums(self, **filters):
+        where, params = self.filters(**filters)
+        return self.conn.execute(f'SELECT count(*) FROM albums a WHERE {where}',params).fetchone()[0]
 
+    @synchronized
+    def get_albums(self, limit=20, offset=0, **filters):
+        where, params = self.filters(**filters)
+        albums=rows(self.conn, f'SELECT a.* FROM albums a LEFT JOIN (SELECT album_id,max(review_date) AS latest FROM reviews GROUP BY album_id) r ON r.album_id=a.id WHERE {where} ORDER BY latest DESC NULLS LAST, release_date DESC NULLS LAST, a.id DESC LIMIT ? OFFSET ?',params+[limit,offset])
+        return self.details(albums)
+
+    def details(self, albums):
+        if not albums:return []
+        ids=[a['id'] for a in albums]
+        marks=','.join('?' for _ in ids)
+        children={}
+        for name, sql in [('songs',f'SELECT * FROM songs WHERE album_id IN ({marks}) ORDER BY disc_number,track_number,id'),('reviews',f'SELECT * FROM reviews WHERE album_id IN ({marks}) ORDER BY review_date DESC NULLS LAST,id'),('genres',f'SELECT ag.album_id,g.id,g.name FROM album_genres ag JOIN genres g ON g.id=ag.genre_id WHERE ag.album_id IN ({marks}) ORDER BY g.name')]:
+            children[name]={}
+            for row in rows(self.conn,sql,ids):
+                children[name].setdefault(row['album_id'],[]).append(row)
+        for album in albums:
+            if album.get('local_art_path'):
+                from urllib.parse import quote
+                album['album_art_url']='/api/covers/'+quote(album['local_art_path'].split('/')[-1])
+            for name in children:album[name]=children[name].get(album['id'],[])
+            ratings=[r['rating'] for r in album['reviews'] if r['rating'] is not None]
+            album['avg_rating']=sum(ratings)/len(ratings) if ratings else None
+            album['song_count']=len(album['songs'])
+            album['review_sources']=list(dict.fromkeys(r['source'] for r in album['reviews']))
+            album['total_runtime_formatted']=duration(album['total_runtime'])
+            for song in album['songs']:song['duration_formatted']=duration(song['duration'])
+        return albums
+
+    @synchronized
     def get_album_details(self, album_id):
-        """Get detailed information about a specific album."""
-        album = self.session.query(Album).filter(Album.id == album_id).first()
-        return album.to_details_dict() if album else None
-        
-    def get_album_by_apple_music_id(self, apple_music_id):
-        """Get album by Apple Music ID."""
-        album = self.session.query(Album).filter(Album.apple_music_id == apple_music_id).first()
-        return album
+        albums=self.details(rows(self.conn,'SELECT * FROM albums WHERE id=?',[album_id]))
+        return albums[0] if albums else None
 
-    def count_albums(self, genre=None, year=None, review_source=None, has_apple_music=None, min_rating=None, search=None):
-        """Count total number of albums with optional filtering."""
+    @synchronized
+    def get_all_genres(self):
+        return rows(self.conn,'SELECT id,name FROM genres ORDER BY name')
+
+    @synchronized
+    def get_review_sources(self):
+        return [r[0] for r in self.conn.execute('SELECT DISTINCT source FROM reviews ORDER BY source').fetchall()]
+
+    @synchronized
+    def score_safety(self):
+        review=rows(self.conn,'SELECT r.id AS review_id,r.album_id,a.band_name,a.album_name,r.rating,r.source,r.review_date AS date FROM reviews r JOIN albums a ON a.id=r.album_id WHERE r.rating>=4 AND r.review_date IS NOT NULL ORDER BY r.review_date DESC,r.id DESC LIMIT 1')
+        from zoneinfo import ZoneInfo
+        return {'days':(datetime.now(ZoneInfo('America/Los_Angeles')).date()-review[0]['date']).days if review else None,'last_high_rating':review[0] if review else None}
+
+    @synchronized
+    def mutate(self, callback, reason):
+        if not self.storage:
+            self.conn.execute('BEGIN')
+            try:
+                result=callback(self.conn);validate(self.conn);self.conn.execute('COMMIT');return result
+            except Exception:
+                self.conn.execute('ROLLBACK');raise
+        staging=connect()
         try:
-            # Base query for counting albums
-            query = self.session.query(func.count(Album.id))
-            query = self._filter_search(query, search)
-            
-            if genre:
-                # Check both legacy genre field and new genres relationship
-                genre_albums = self.session.query(Album.id).join(
-                    Album.genres).filter(Genre.name.ilike(f'%{genre}%')
-                ).subquery()
-                
-                query = query.filter(
-                    (Album.genre.ilike(f'%{genre}%')) | 
-                    (Album.id.in_(genre_albums))
-                )
-            
-            if year:
-                query = query.filter(extract('year', Album.release_date) == year)
-            
-            if review_source:
-                # First get the IDs of albums with the specified review source
-                album_ids_subquery = self.session.query(Review.album_id)\
-                    .filter(Review.source == review_source)\
-                    .distinct()\
-                    .subquery()
-                
-                # Then filter albums by these IDs
-                query = query.filter(Album.id.in_(album_ids_subquery))
-            
-            # Filter for albums with Apple Music ID if requested
-            if has_apple_music is True:
-                query = query.filter(Album.apple_music_id.isnot(None))
-                logger.info("Counting albums with Apple Music ID only")
-            
-            # Filter for albums with minimum rating if requested
-            if min_rating is not None:
-                # Create a subquery that calculates average ratings
-                avg_ratings = self.session.query(
-                    Review.album_id,
-                    func.avg(Review.rating).label('avg_rating')
-                ).filter(Review.rating.isnot(None))\
-                .group_by(Review.album_id)\
-                .having(func.avg(Review.rating) >= min_rating)\
-                .subquery()
-                
-                # Join with our album query
-                query = query.join(
-                    avg_ratings,
-                    Album.id == avg_ratings.c.album_id
-                )
-                
-                logger.info(f"Counting albums with average rating >= {min_rating}")
-            
-            logger.info(f"Final count SQL query: {str(query)}")
-            result = query.scalar()
+            self.storage.load_views(staging,self.manifest,prefix='original_')
+            create_tables(staging)
+            for table in SCHEMAS:staging.execute(f'INSERT INTO {table} SELECT * FROM original_{table}')
+            result=callback(staging)
+            manifest=self.storage.publish(staging,self.etag,reason,previous=self.manifest)
+            if manifest['generation'] != self.manifest['generation']:
+                self.refresh(force=True)
             return result
-        except Exception as e:
-            logger.error(f"Error in count_albums: {str(e)}")
-            logger.error(f"Error details: {e.__class__.__name__}")
-            logger.error(f"Stack trace: {traceback.format_exc()}")
-            raise
+        finally:
+            staging.close()
 
-    def add_album(self, album_data):
-        """Add a new album and return its data."""
-        try:
-            # Check if we're adding genres
-            genres_data = album_data.pop('genres', None)
-            
-            album = Album(**album_data)
-            self.session.add(album)
-            
-            # Add genres if provided
-            if genres_data:
-                for genre_data in genres_data:
-                    # Get or create genre
-                    genre_name = genre_data if isinstance(genre_data, str) else genre_data['name']
-                    genre = self.get_or_create_genre(genre_name)
-                    album.genres.append(genre)
-            
-            self.session.commit()
-            return album.to_dict()
-        except Exception as e:
-            self.session.rollback()
-            raise e
-
-    def update_album(self, album_id, album_data):
-        """Update an existing album."""
-        album = self.session.query(Album).filter(Album.id == album_id).first()
-        if album:
-            # Handle genres separately if provided
-            genres_data = album_data.pop('genres', None)
-            
-            # Update album fields
-            for key, value in album_data.items():
-                setattr(album, key, value)
-            
-            # Update genres if provided
-            if genres_data is not None:
-                # Clear existing genres
-                album.genres = []
-                
-                # Add new genres
-                for genre_data in genres_data:
-                    # Get or create genre
-                    genre_name = genre_data if isinstance(genre_data, str) else genre_data['name']
-                    genre = self.get_or_create_genre(genre_name)
-                    album.genres.append(genre)
-            
-            self.session.commit()
-            return album.to_dict()
-        return None
+    def ingest(self, items):
+        def apply(conn):
+            for item in items: upsert_item(conn,item)
+            return {'processed':len(items)}
+        return self.mutate(apply,'Scraped review batch')
 
     def delete_album(self, album_id):
-        """Delete an album."""
-        album = self.session.query(Album).filter(Album.id == album_id).first()
-        if album:
-            self.session.delete(album)
-            self.session.commit()
-            return True
-        return False
+        def apply(conn):
+            if not conn.execute('SELECT 1 FROM albums WHERE id=?',[album_id]).fetchone():return False
+            for table in ('songs','reviews','album_genres'):conn.execute(f'DELETE FROM {table} WHERE album_id=?',[album_id])
+            conn.execute('DELETE FROM albums WHERE id=?',[album_id]);return True
+        return self.mutate(apply,'Owner deleted album')
 
-    def add_review(self, review_data):
-        """Add a new review."""
-        try:
-            review = Review(**review_data)
-            self.session.add(review)
-            self.session.commit()
-            return review.to_dict()
-        except Exception as e:
-            self.session.rollback()
-            raise e
-            
-    def get_review_by_external_id(self, source, external_review_id):
-        """Get a review by its external ID from a specific source."""
-        review = self.session.query(Review).filter(
-            Review.source == source,
-            Review.external_review_id == external_review_id
-        ).first()
-        return review
+    def add_album(self, data):
+        return self.mutate(lambda c:insert(c,'albums',data),'Owner added album')
 
-    def add_song(self, song_data):
-        """Add a new song."""
-        try:
-            song = Song(**song_data)
-            self.session.add(song)
-            self.session.commit()
-            return song.to_dict()
-        except Exception as e:
-            self.session.rollback()
-            raise e
-            
-    def get_or_create_genre(self, genre_name):
-        """Get an existing genre or create a new one if it doesn't exist."""
-        genre = self.session.query(Genre).filter(Genre.name == genre_name).first()
-        if not genre:
-            genre = Genre(name=genre_name)
-            self.session.add(genre)
-            self.session.flush()  # Flush to get the ID without committing
-        return genre
-        
-    def get_all_genres(self):
-        """Get a list of all genres in the database."""
-        genres = self.session.query(Genre).order_by(Genre.name).all()
-        return [genre.to_dict() for genre in genres]
-        
-    def save_album_artwork(self, album_id, artwork_url):
-        """Download and save album artwork locally."""
-        if not artwork_url:
-            logger.warning(f"No artwork URL provided for album ID {album_id}")
-            return None
-            
-        album = self.session.query(Album).filter(Album.id == album_id).first()
-        if not album:
-            logger.warning(f"No album found with ID {album_id}")
-            return None
-            
-        # Create covers directory if it doesn't exist
-        covers_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../covers'))
-        os.makedirs(covers_dir, exist_ok=True)
-        
-        # Generate filename based on artist, album name, and Apple Music ID
-        safe_artist = "".join(c for c in album.band_name if c.isalnum() or c == ' ').strip().replace(' ', '_')
-        safe_album = "".join(c for c in album.album_name if c.isalnum() or c == ' ').strip().replace(' ', '_')
-        am_id = album.apple_music_id or str(album.id)
-        
-        filename = f"{safe_artist}_{safe_album}_{am_id}.jpg"
-        filepath = os.path.join(covers_dir, filename)
-        
-        try:
-            # Download the image
-            response = requests.get(artwork_url, stream=True)
-            response.raise_for_status()
-            
-            with open(filepath, 'wb') as f:
-                response.raw.decode_content = True
-                shutil.copyfileobj(response.raw, f)
-                
-            # Update the album record with the local path
-            relative_path = os.path.join('covers', filename)
-            album.local_art_path = relative_path
-            self.session.commit()
-            
-            logger.info(f"Saved artwork for album '{album.band_name} - {album.album_name}' to {filepath}")
-            return relative_path
-        except Exception as e:
-            logger.error(f"Error saving artwork for album ID {album_id}: {e}")
-            return None
-            
-    def update_album_from_apple_music(self, album_id, apple_music_data):
-        """Update album information from Apple Music data."""
-        album = self.session.query(Album).filter(Album.id == album_id).first()
-        if not album:
-            logger.warning(f"No album found with ID {album_id}")
-            return None
-            
-        try:
-            # Update basic album info
-            album.apple_music_id = apple_music_data.get('id')
-            album.album_name = apple_music_data.get('name', album.album_name)
-            album.band_name = apple_music_data.get('artist', album.band_name)
-            album.apple_music_artist_id = apple_music_data.get('artistId')
-            album.album_art_url = apple_music_data.get('artwork_url')
-            album.apple_music_url = apple_music_data.get('url')
-            album.release_date = datetime.strptime(apple_music_data.get('release_date'), '%Y-%m-%d').date() if apple_music_data.get('release_date') else album.release_date
-            album.copyright = apple_music_data.get('copyright')
-            album.record_label = apple_music_data.get('recordLabel')
-            album.track_count = apple_music_data.get('trackCount')
-            
-            # Update embed code
-            if album.apple_music_id:
-                album.embed_code = f'<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" frameborder="0" height="450" style="width:100%;max-width:660px;overflow:hidden;background:transparent;" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="https://embed.music.apple.com/us/album/{album.apple_music_id}"></iframe>'
-            
-            # Save artwork locally
-            if album.album_art_url and not album.local_art_path:
-                self.save_album_artwork(album_id, album.album_art_url)
-            
-            # Update or create songs
-            if 'tracks' in apple_music_data:
-                # Calculate total runtime
-                total_runtime = 0
-                
-                # Store existing songs by track number for efficient lookup
-                existing_songs = {song.track_number: song for song in album.songs}
-                
-                # Keep track of new/updated songs
-                processed_songs = set()
-                
-                for track_data in apple_music_data['tracks']:
-                    track_num = track_data.get('track_number')
-                    if not track_num:
-                        continue
-                        
-                    # Add to total runtime
-                    total_runtime += track_data.get('duration', 0) or 0
-                    
-                    # Check if song exists
-                    if track_num in existing_songs:
-                        # Update existing song
-                        song = existing_songs[track_num]
-                        song.title = track_data.get('name', song.title)
-                        song.duration = track_data.get('duration', song.duration)
-                        song.apple_music_id = track_data.get('id')
-                        song.preview_url = track_data.get('preview_url')
-                        song.disc_number = track_data.get('disc_number', 1)
-                    else:
-                        # Create new song
-                        song = Song(
-                            album_id=album.id,
-                            track_number=track_num,
-                            title=track_data.get('name'),
-                            duration=track_data.get('duration'),
-                            apple_music_id=track_data.get('id'),
-                            preview_url=track_data.get('preview_url'),
-                            disc_number=track_data.get('disc_number', 1)
-                        )
-                        self.session.add(song)
-                    
-                    processed_songs.add(track_num)
-                
-                # Update album total runtime
-                album.total_runtime = total_runtime
-                
-                # Remove songs that weren't in the Apple Music data
-                for track_num, song in existing_songs.items():
-                    if track_num not in processed_songs:
-                        self.session.delete(song)
-            
-            # Update genres
-            if 'genres' in apple_music_data and apple_music_data['genres']:
-                # Clear existing genres
-                album.genres = []
-                
-                # Add new genres from Apple Music
-                for genre_name in apple_music_data['genres']:
-                    genre = self.get_or_create_genre(genre_name)
-                    album.genres.append(genre)
-                
-                # Also update the legacy genre field
-                album.genre = ', '.join(apple_music_data['genres'])
-            
-            self.session.commit()
-            logger.info(f"Updated album '{album.band_name} - {album.album_name}' with Apple Music data")
-            return album.to_dict()
-        except Exception as e:
-            self.session.rollback()
-            logger.error(f"Error updating album from Apple Music data: {e}")
-            raise e
+    def add_review(self, data):
+        return self.mutate(lambda c:insert(c,'reviews',data),'Owner added review')
 
-    def get_review_sources(self):
-        """Get a list of all unique review sources in the database."""
-        try:
-            sources = self.session.query(Review.source).distinct().all()
-            return [source[0] for source in sources]
-        except Exception as e:
-            self.session.rollback()
-            raise e
+    def add_song(self, data):
+        return self.mutate(lambda c:insert(c,'songs',data),'Owner added song')
 
-# Create a global database instance
-db = Database()
+
+def duration(milliseconds):
+    if not milliseconds:return None
+    seconds=milliseconds//1000
+    return f'{seconds//3600}:{seconds//60%60:02d}:{seconds%60:02d}' if seconds>=3600 else f'{seconds//60}:{seconds%60:02d}'
+
+
+def insert(conn,table,data,preserve_id=False):
+    data={k:v for k,v in data.items() if k in SCHEMAS[table]}
+    if 'id' in SCHEMAS[table] and not (preserve_id and data.get('id') is not None):
+        data['id']=conn.execute(f'SELECT coalesce(max(id),0)+1 FROM {table}').fetchone()[0]
+    for key in ('created_at','updated_at'):
+        if key in SCHEMAS[table]:data.setdefault(key,datetime.now(timezone.utc).replace(tzinfo=None))
+    names=list(data)
+    conn.execute(f'INSERT INTO {table} ({",".join(names)}) VALUES ({",".join("?" for _ in names)})',[data[n] for n in names])
+    return data
+
+
+def update(conn,table,identity,data):
+    data={k:v for k,v in data.items() if k in SCHEMAS[table] and k not in ('id','created_at','updated_at') and v is not None}
+    old=rows(conn,f'SELECT * FROM {table} WHERE id=?',[identity])[0]
+    # Ignore timestamp-only differences so an identical rerun writes no objects.
+    data={k:v for k,v in data.items() if str(old[k]) != str(v)}
+    if not data:return
+    data['updated_at']=datetime.now(timezone.utc).replace(tzinfo=None)
+    conn.execute(f'UPDATE {table} SET '+','.join(k+'=?' for k in data)+' WHERE id=?',list(data.values())+[identity])
+
+
+def upsert_item(conn,item):
+    album=item['album'];review=item.get('review') or {}
+    # Review URL is stable even when Apple metadata changes the display name.
+    found=None
+    if review.get('review_url'):
+        found=conn.execute('SELECT album_id FROM reviews WHERE source=? AND review_url=?',[review.get('source','AngryMetalGuy'),review['review_url']]).fetchone()
+    if not found:
+        found=conn.execute('SELECT id FROM albums WHERE lower(band_name)=lower(?) AND lower(album_name)=lower(?)',[album['band_name'],album['album_name']]).fetchone()
+    if found:
+        album_id=found[0];update(conn,'albums',album_id,album)
+    else:
+        album_id=insert(conn,'albums',album)['id']
+    if review:
+        review={**review,'album_id':album_id}
+        old=conn.execute('SELECT id FROM reviews WHERE album_id=? AND source=? AND (review_url=? OR external_review_id=?)',[album_id,review['source'],review.get('review_url'),review.get('external_review_id')]).fetchone()
+        if old:update(conn,'reviews',old[0],review)
+        else:insert(conn,'reviews',review)
+    for song in item.get('songs',[]):
+        song={**song,'album_id':album_id,'disc_number':song.get('disc_number') or 1}
+        old=conn.execute('SELECT id FROM songs WHERE album_id=? AND coalesce(disc_number,1)=? AND track_number=?',[album_id,song['disc_number'],song.get('track_number')]).fetchone()
+        if old:update(conn,'songs',old[0],song)
+        else:insert(conn,'songs',song)
+    for name in album.get('genres',[]):
+        if isinstance(name,dict):name=name['name']
+        row=conn.execute('SELECT id FROM genres WHERE name=?',[name]).fetchone()
+        genre_id=row[0] if row else insert(conn,'genres',{'name':name})['id']
+        if not conn.execute('SELECT 1 FROM album_genres WHERE album_id=? AND genre_id=?',[album_id,genre_id]).fetchone():
+            conn.execute('INSERT INTO album_genres VALUES (?,?)',[album_id,genre_id])

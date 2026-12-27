@@ -1,517 +1,220 @@
-import os
-import sys
-import datetime
-import math
-import traceback
-from typing import List, Optional, Dict, Any
-from fastapi import FastAPI, Query, Path, HTTPException, BackgroundTasks, Request, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-import subprocess
-import logging
-from pydantic import BaseModel
-import requests
-import time
+"""Production API: public catalog, owner actions, and authenticated local ingestion."""
+import hashlib
+import hmac
 import json
-import asyncio
-from fastapi.staticfiles import StaticFiles
+import logging
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from contextlib import asynccontextmanager
+from urllib.parse import quote
+from fastapi import FastAPI, HTTPException, Request, Depends, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from src.db.database import Database
+from src.db.storage import S3Catalog
+from backend.api.apple_music import AppleMusicClient, AppleMusicError
 
-# Add parent directory to path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
+logger=logging.getLogger(__name__)
+ORIGIN=os.getenv('AMG_ORIGIN','https://amgtracker.toplines.app')
+OWNER_PASSWORD=os.getenv('AMG_OWNER_PASSWORD','')
+INTERNAL_TOKEN=os.getenv('AMG_INTERNAL_TOKEN','')
+SESSION_SECRET=os.getenv('AMG_SESSION_SECRET','')
+client=AppleMusicClient()
+db=None
 
-# Import modules from our project
-from src.db.database import db, Album as DBAlbum, Review as DBReview, Song as DBSong
-from src.db.models import Album, AlbumDetails, PaginatedAlbums, ReviewCreate, SongCreate
-from backend.api.apple_music import AppleMusicClient, router as apple_music_router
-from backend.api.youtube import router as youtube_router
+@asynccontextmanager
+async def lifespan(app):
+    global db
+    if not OWNER_PASSWORD or not INTERNAL_TOKEN or not SESSION_SECRET:
+        raise RuntimeError('Owner, internal, and session secrets must be configured')
+    db=Database()
+    yield
+    db.close()
 
-# Create the Apple Music client
-apple_music_client = AppleMusicClient()
+app=FastAPI(title='AMG Tracker',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-)
-logger = logging.getLogger(__name__)
+@app.exception_handler(Exception)
+async def server_error(request,exc):
+    logger.error('Request failed: %s',type(exc).__name__)
+    return JSONResponse({'detail':'The operation failed. Please retry; the previous published catalog remains available.'},status_code=503)
 
-# Create FastAPI app
-app = FastAPI(
-    title="Metal Albums Tracker API",
-    description="API for tracking the best new metal releases",
-    version="1.0.0"
-)
+def same_origin(request):
+    if request.headers.get('origin') != ORIGIN:
+        raise HTTPException(403,'This action requires the app’s own browser session')
 
-# Configure CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # For development; restrict this in production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def owner(request:Request):
+    cookie=request.cookies.get('amg_owner','')
+    expiry,_,signature=cookie.partition('.')
+    expected=hmac.new(SESSION_SECRET.encode(),expiry.encode(),hashlib.sha256).hexdigest()
+    if not SESSION_SECRET or not expiry.isdigit() or int(expiry)<time.time() or not hmac.compare_digest(signature,expected):
+        raise HTTPException(401,'Sign in as the owner to use this action')
+    if request.method not in ('GET','HEAD'):same_origin(request)
 
-# Include the YouTube router
-app.include_router(youtube_router, prefix="/api/youtube", tags=["YouTube"])
+def internal(request:Request):
+    if not INTERNAL_TOKEN or not hmac.compare_digest(request.headers.get('authorization',''),'Bearer '+INTERNAL_TOKEN):
+        raise HTTPException(401,'Internal authorization required')
 
-# Include the Apple Music router
-app.include_router(apple_music_router, prefix="/api/apple-music", tags=["Apple Music"])
+class Login(BaseModel):
+    password:str=Field(max_length=256)
 
-# Import and configure static files serving
-covers_path = os.path.join(os.path.dirname(__file__), "../../covers")
-os.makedirs(covers_path, exist_ok=True)
+@app.post('/auth/login')
+def login(body:Login,request:Request):
+    same_origin(request)
+    if not hmac.compare_digest(body.password,OWNER_PASSWORD):raise HTTPException(401,'Incorrect owner password')
+    expiry=str(int(time.time())+12*3600)
+    signature=hmac.new(SESSION_SECRET.encode(),expiry.encode(),hashlib.sha256).hexdigest()
+    response=JSONResponse({'authenticated':True})
+    response.set_cookie('amg_owner',expiry+'.'+signature,secure=True,httponly=True,samesite='strict',max_age=12*3600,path='/api')
+    return response
 
-# Mount the covers directory for static file serving
-app.mount("/covers", StaticFiles(directory=covers_path), name="covers")
+@app.get('/auth/status')
+def auth_status(request:Request):
+    try:owner(request);authenticated=True
+    except HTTPException:authenticated=False
+    return {'authenticated':authenticated}
 
-# Add the Scrape request model
-class ScrapeRequest(BaseModel):
-    cutoff_date: str = None
-    apple_music: bool = True
+@app.post('/auth/logout')
+def logout(request:Request):
+    same_origin(request)
+    response=JSONResponse({'authenticated':False});response.delete_cookie('amg_owner',path='/api');return response
 
-# Background task to run scrapers
-def run_scrapers(cutoff_date=None, apple_music=True):
-    """Run the scrapers in a background task."""
-    try:
-        logger.info(f"Starting scrapers as background task with cutoff date: {cutoff_date}, Apple Music: {apple_music}")
-        
-        # Build the command with proper Python module path
-        cmd = [
-            sys.executable,  # Use the current Python interpreter
-            "-m",
-            "backend.run_scrapers",  # Run as a module to ensure imports work
-            "--scrape"
-        ]
-        
-        # Add cutoff date parameter if provided
-        if cutoff_date:
-            cmd.extend(["--cutoff-date", cutoff_date])
-            
-        # Add apple music parameter
-        if apple_music:
-            cmd.append("--apple-music")
-            
-        logger.info(f"Executing command: {' '.join(cmd)}")
-        
-        # Use environment with proper PATH and PYTHONPATH
-        env = os.environ.copy()
-        
-        # Ensure the project root is in the Python path
-        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
-        if 'PYTHONPATH' in env:
-            env['PYTHONPATH'] = f"{project_root}:{env['PYTHONPATH']}"
-        else:
-            env['PYTHONPATH'] = project_root
-            
-        logger.info(f"Running with PYTHONPATH: {env.get('PYTHONPATH')}")
-        
-        # Run the command with the enhanced environment
-        subprocess.run(cmd, check=True, env=env)
-        logger.info("Scrapers completed successfully")
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Scrapers failed with exit code {e.returncode}")
-    except Exception as e:
-        logger.error(f"Error running scrapers: {e}")
-        logger.error(f"Error details: {traceback.format_exc()}")
+@app.get('/health')
+def health():
+    return {'status':'ok','storage':'s3-parquet','albums':db.count_albums(),'generation':db.manifest['generation']}
 
-# WebSocket connection manager
-class ConnectionManager:
-    def __init__(self):
-        self.active_connections: List[WebSocket] = []
+@app.get('/albums')
+def albums(page:int=1,size:int=20,genre:str|None=None,year:int|None=None,review_source:str|None=None,hasAppleMusic:bool|None=None,min_rating:float|None=None,search:str|None=None):
+    if page<1 or not 1<=size<=100:raise HTTPException(422,'Invalid pagination')
+    filters=dict(genre=genre,year=year,review_source=review_source,has_apple_music=hasAppleMusic,min_rating=min_rating,search=search)
+    with db.lock:
+        total=db.count_albums(**filters)
+        return {'items':db.get_albums(limit=size,offset=(page-1)*size,**filters),'total':total,'page':page,'size':size,'pages':(total+size-1)//size}
 
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        self.active_connections.append(websocket)
-        logger.info(f"WebSocket client connected. Total connections: {len(self.active_connections)}")
+@app.get('/albums/{album_id}')
+def details(album_id:int):
+    album=db.get_album_details(album_id)
+    if not album:raise HTTPException(404,'Album not found')
+    return album
 
-    def disconnect(self, websocket: WebSocket):
-        self.active_connections.remove(websocket)
-        logger.info(f"WebSocket client disconnected. Remaining connections: {len(self.active_connections)}")
+@app.delete('/albums/{album_id}',dependencies=[Depends(owner)])
+def delete_album(album_id:int):
+    if not db.delete_album(album_id):raise HTTPException(404,'Album not found')
+    return {'status':'success'}
 
-    async def send_personal_message(self, message: str, websocket: WebSocket):
-        await websocket.send_text(message)
+@app.post('/albums',dependencies=[Depends(owner)])
+def add_album(body:dict):return db.add_album(body)
 
-    async def broadcast(self, message: str):
-        logger.info(f"Broadcasting message to {len(self.active_connections)} clients: {message}")
-        for connection in self.active_connections:
-            try:
-                await connection.send_text(message)
-            except Exception as e:
-                logger.error(f"Error sending message to client: {e}")
+@app.post('/albums/{album_id}/reviews',dependencies=[Depends(owner)])
+def add_review(album_id:int,body:dict):return db.add_review({**body,'album_id':album_id})
 
-# Create connection manager instance
-manager = ConnectionManager()
+@app.post('/albums/{album_id}/songs',dependencies=[Depends(owner)])
+def add_song(album_id:int,body:dict):return db.add_song({**body,'album_id':album_id})
 
-@app.get("/", tags=["Status"])
-async def root():
-    """Root endpoint to check if API is running."""
-    return {"status": "online", "message": "Metal Albums Tracker API is running"}
+@app.get('/genres')
+def genres():return {'genres':db.get_all_genres()}
 
-@app.get("/albums", response_model=PaginatedAlbums, tags=["Albums"])
-async def get_albums(
-    page: int = Query(1, ge=1, description="Page number"),
-    size: int = Query(20, ge=1, le=100, description="Items per page"),
-    genre: Optional[str] = Query(None, description="Filter by genre"),
-    year: Optional[int] = Query(None, description="Filter by release year"),
-    review_source: Optional[str] = Query(None, description="Filter by review source"),
-    hasAppleMusic: Optional[str] = Query(None, description="Filter albums with Apple Music entries"),
-    min_rating: Optional[float] = Query(None, description="Filter albums with minimum rating"),
-    search: Optional[str] = Query(None, description="Search band names or album titles")
-):
-    """Get paginated list of albums with optional filtering."""
-    try:
-        # Convert hasAppleMusic from string to boolean if needed
-        has_apple_music = None
-        if hasAppleMusic is not None:
-            has_apple_music = hasAppleMusic.lower() == 'true'
-            logger.info(f"Filtering for albums with Apple Music: {has_apple_music}")
-        
-        # Log if min_rating filter is applied
-        if min_rating is not None:
-            logger.info(f"Filtering for albums with minimum rating: {min_rating}")
-        
-        offset = (page - 1) * size
-        
-        # Get total count for pagination
-        try:
-            total = db.count_albums(genre=genre, year=year, review_source=review_source, 
-                                   has_apple_music=has_apple_music, min_rating=min_rating, search=search)
-            logger.info(f"Count successful: {total} albums found")
-        except Exception as count_error:
-            logger.error(f"Error counting albums: {str(count_error)}")
-            raise
-        
-        # Get albums for current page
-        try:
-            albums = db.get_albums(limit=size, offset=offset, genre=genre, year=year, 
-                                  review_source=review_source, has_apple_music=has_apple_music,
-                                  min_rating=min_rating, search=search)
-            logger.info(f"Retrieved {len(albums)} albums")
-        except Exception as get_error:
-            logger.error(f"Error getting albums: {str(get_error)}")
-            raise
-        
-        # Calculate total pages
-        total_pages = math.ceil(total / size) if total > 0 else 0
-        
-        return {
-            "items": albums,
-            "total": total,
-            "page": page,
-            "size": size,
-            "pages": total_pages
-        }
-    except Exception as e:
-        logger.error(f"Error fetching albums: {str(e)}")
-        logger.error(f"Error details: {e.__class__.__name__}")
-        logger.error(f"Stack trace: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/review-sources')
+def sources():return {'sources':db.get_review_sources()}
 
-@app.get("/albums/{album_id}", response_model=AlbumDetails, tags=["Albums"])
-async def get_album_details(album_id: int = Path(..., description="Album ID")):
-    """Get detailed information about a specific album."""
-    try:
-        album = db.get_album_details(album_id)
-        if not album:
-            raise HTTPException(status_code=404, detail="Album not found")
-        return album
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching album {album_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/score-safety')
+def score():return db.score_safety()
 
-@app.post("/albums", response_model=Album, tags=["Albums"])
-async def create_album(album: Album):
-    """Create a new album."""
-    try:
-        return db.add_album(album.dict())
-    except Exception as e:
-        logger.error(f"Error creating album: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/operations/status')
+def operation_status():return db.storage.latest_status()
 
-@app.post("/albums/{album_id}/reviews", response_model=ReviewCreate, tags=["Reviews"])
-async def add_review(album_id: int, review: ReviewCreate):
-    """Add a review to an album."""
-    try:
-        review_data = review.dict()
-        review_data["album_id"] = album_id
-        return db.add_review(review_data)
-    except Exception as e:
-        logger.error(f"Error adding review: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/covers/{filename:path}')
+def cover(filename:str):
+    if '/' in filename or '\\' in filename or filename.startswith('.'):
+        raise HTTPException(404)
+    prefix='artwork/covers/' if filename.startswith('amg_') else 'snapshots/2026-12-27T150348Z/covers/'
+    url=db.storage.s3.generate_presigned_url('get_object',Params={'Bucket':db.storage.bucket,'Key':prefix+filename},ExpiresIn=3600)
+    return RedirectResponse(url,status_code=307,headers={'Cache-Control':'private, max-age=300'})
 
-@app.post("/albums/{album_id}/songs", response_model=SongCreate, tags=["Songs"])
-async def add_song(album_id: int, song: SongCreate):
-    """Add a song to an album."""
-    try:
-        song_data = song.dict()
-        song_data["album_id"] = album_id
-        return db.add_song(song_data)
-    except Exception as e:
-        logger.error(f"Error adding song: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+class Batch(BaseModel):
+    items:list[dict]=Field(max_length=500)
 
-@app.delete("/albums/{album_id}", tags=["Albums"])
-async def delete_album(album_id: int = Path(..., description="Album ID")):
-    """Delete an album by ID."""
-    try:
-        # Check if album exists
-        album = db.session.query(DBAlbum).filter(DBAlbum.id == album_id).first()
-        if not album:
-            raise HTTPException(status_code=404, detail="Album not found")
-            
-        # Delete the album
-        success = db.delete_album(album_id)
-        if success:
-            return {"status": "success", "message": f"Album with ID {album_id} has been deleted"}
-        else:
-            raise HTTPException(status_code=500, detail="Failed to delete album")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error deleting album: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.post('/internal/ingest',dependencies=[Depends(internal)])
+def ingest(batch:Batch):return db.ingest(batch.items)
 
-@app.get("/score-safety", tags=["Stats"])
-async def get_score_safety():
-    """Get days since the last review with a rating of 4.0 or higher."""
-    try:
-        # Get the most recent review with rating >= 4.0
-        query = db.session.query(
-            DBReview, 
-            DBAlbum.band_name, 
-            DBAlbum.album_name
-        ).join(
-            DBAlbum, 
-            DBReview.album_id == DBAlbum.id
-        ).filter(
-            DBReview.rating >= 4.0,
-            DBReview.review_date.isnot(None)
-        ).order_by(
-            DBReview.review_date.desc()
-        ).first()
-        
-        if not query:
-            return {
-                "days": None,
-                "last_high_rating": None
-            }
-            
-        review, band_name, album_name = query
-        
-        # Calculate days since this review
-        today = datetime.datetime.now().date()
-        review_date = review.review_date
-        days_since = (today - review_date).days
-        
-        return {
-            "days": days_since,
-            "last_high_rating": {
-                "review_id": review.id,
-                "album_id": review.album_id,
-                "band_name": band_name,
-                "album_name": album_name,
-                "rating": review.rating,
-                "source": review.source,
-                "date": review_date.isoformat() if review_date else None
-            }
-        }
-    except Exception as e:
-        logger.error(f"Error getting score safety: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/internal/catalog',dependencies=[Depends(internal)])
+def internal_catalog():
+    from src.db.database import rows
+    with db.lock:
+        db.refresh()
+        return rows(db.conn,'SELECT id,band_name,album_name,apple_music_id,local_art_path FROM albums')
 
-@app.get("/genres", tags=["Filters"])
-async def get_genres():
-    """Get a list of all genres."""
-    try:
-        genres = db.get_genres()
-        return {"genres": genres}
-    except Exception as e:
-        logger.error(f"Error fetching genres: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.post('/internal/status',dependencies=[Depends(internal)])
+def internal_status(body:dict):
+    return db.storage.record_status(bool(body.get('success')),str(body.get('message',''))[:500],body.get('run_id'))
 
-@app.post("/scrape", tags=["Scraper"])
-async def start_scraping(background_tasks: BackgroundTasks, request: ScrapeRequest = None):
-    """Start scraping metal album data in the background."""
-    cutoff_date = None
-    if request and request.cutoff_date:
-        cutoff_date = request.cutoff_date
-        
-    background_tasks.add_task(run_scrapers, cutoff_date, request.apple_music)
-    return {"status": "Scraping started in the background", "cutoff_date": cutoff_date}
+@app.post('/scrape',dependencies=[Depends(owner)])
+def scrape(body:dict|None=None):
+    # A shared nonblocking pipeline lock and Dagster queue prevent overlap.
+    from dagster import DagsterInstance
+    from backend.jobs import daily_catalog_job
+    instance=DagsterInstance.get()
+    from dagster import RunsFilter, DagsterRunStatus
+    active=instance.get_runs(filters=RunsFilter(job_name=daily_catalog_job.name,statuses=[DagsterRunStatus.QUEUED,DagsterRunStatus.STARTING,DagsterRunStatus.STARTED]))
+    if active:raise HTTPException(409,'An update is already running')
+    # Launch through the same CLI/lock path; no database access in the child.
+    subprocess.Popen([sys.executable,'-m','backend.run_daily'],stdin=subprocess.DEVNULL,start_new_session=True)
+    return {'status':'Update requested; its result will appear in the status notice.'}
 
-@app.get("/review-sources", tags=["Filters"])
-async def get_review_sources():
-    """Get a list of all unique review sources in the database."""
-    try:
-        sources = db.get_review_sources()
-        return {"sources": sources}
-    except Exception as e:
-        logger.error(f"Error fetching review sources: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.get('/apple-music/developer-token',dependencies=[Depends(owner)])
+def developer_token():
+    if not client.is_configured():raise HTTPException(503,'Apple Music is not configured')
+    return JSONResponse({'developerToken':client.developer_token},headers={'Cache-Control':'no-store'})
 
-@app.get("/apple-music/test", tags=["Apple Music"])
-async def test_apple_music_api():
-    """Test the Apple Music API connection and get user information."""
-    try:
-        if not apple_music_client.is_configured():
-            return {
-                "status": "error",
-                "message": "Apple Music API is not properly configured. Check your credentials in .env file."
-            }
-        
-        # Get user information
-        user_info = {"storefronts": None}
-        detailed_error = None
-        
-        if apple_music_client.user_token:
-            try:
-                # First try to get user's storefront info (this is a simpler request)
-                headers = {
-                    'Authorization': f'Bearer {apple_music_client.developer_token}',
-                    'Music-User-Token': apple_music_client.user_token
-                }
-                
-                # Get user's storefront
-                storefront_response = requests.get(
-                    'https://api.music.apple.com/v1/me/storefront',
-                    headers=headers
-                )
-                
-                if storefront_response.status_code == 200:
-                    user_info["storefronts"] = storefront_response.json()
-                else:
-                    detailed_error = f"Storefront request failed: {storefront_response.status_code} - {storefront_response.text}"
-                    logger.error(detailed_error)
-                    
-                    # Add more specific guidance for 401 errors with storefront
-                    if storefront_response.status_code == 401:
-                        detailed_error += "\n\nThis indicates an authentication issue with your Apple Music token. This could be because:\n" + \
-                            "1. Your Music-User-Token has expired\n" + \
-                            "2. The developer token needs to be refreshed\n" + \
-                            "3. The user hasn't authorized the app with correct permissions\n\n" + \
-                            "Try regenerating your tokens in the Apple Developer console and updating your .env file."
-                
-            except Exception as e:
-                detailed_error = f"Error fetching user data: {str(e)}"
-                logger.error(detailed_error)
-        
-        # Check if request failed and provide a status accordingly
-        status = "success"
-        message = "Apple Music API is properly configured and working."
-        
-        if detailed_error and not user_info["storefronts"]:
-            status = "warning"
-            message = "Apple Music API connection works but user data couldn't be accessed. Check error details."
-        
-        return {
-            "status": status,
-            "connection": "ok",
-            "message": message,
-            "dev_token_valid": apple_music_client.developer_token is not None,
-            "user_token_valid": apple_music_client.user_token is not None,
-            "user_info": user_info,
-            "detailed_error": detailed_error
-        }
-    except Exception as e:
-        logger.error(f"Error testing Apple Music API: {e}")
-        return {"status": "error", "message": str(e)}
+@app.get('/apple-music/status')
+def apple_status():return {'configured':client.is_configured(),'success':client.is_configured(),'message':'Connect Apple Music for library and playlist actions.'}
 
-@app.get("/apple-music/status", tags=["Apple Music"])
-async def apple_music_status():
-    """Get the status of the Apple Music API connection."""
-    try:
-        client = AppleMusicClient()
-        status = client.test_connection()
-        return status
-    except Exception as e:
-        logger.error(f"Error testing Apple Music connection: {str(e)}")
-        return {
-            "success": False,
-            "message": f"Error connecting to Apple Music API: {str(e)}"
-        }
+@app.get('/apple-music/test',dependencies=[Depends(owner)])
+def apple_test():
+    client.request('catalog/us/genres',params={'limit':1})
+    return {'status':'success','developer_authorized':True}
 
-@app.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
-    """WebSocket endpoint for real-time notifications."""
-    await manager.connect(websocket)
+def music_user(request):
+    token=request.headers.get('music-user-token')
+    if not token or len(token)>8192:raise HTTPException(401,'Connect Apple Music first')
+    return token
+
+def personal(request,path,method='GET',payload=None):
+    try:return client.request(path,user_token=music_user(request),method=method,payload=payload)
+    except AppleMusicError as exc:
+        if exc.status in (401,403):raise HTTPException(401,'Apple Music authorization expired or was revoked. Reconnect Apple Music.') from None
+        raise HTTPException(502,'Apple Music could not complete the request') from None
+
+@app.get('/apple-music/playlists',dependencies=[Depends(owner)])
+def playlists(request:Request):return personal(request,'me/library/playlists')
+
+class AddMusic(BaseModel):
+    album_id:str=Field(pattern=r'^\d+$')
+    playlist_id:str|None=Field(default=None,pattern=r'^[A-Za-z0-9.\-]+$')
+
+@app.post('/apple-music/library/add',dependencies=[Depends(owner)])
+def add_library(body:AddMusic,request:Request):
+    personal(request,'me/library?ids[albums]='+body.album_id,method='POST')
+    return {'success':True,'message':'Album added to your library.'}
+
+@app.post('/apple-music/playlists/add',dependencies=[Depends(owner)])
+def add_playlist(body:AddMusic,request:Request):
+    if not body.playlist_id:raise HTTPException(422,'Select a playlist')
+    album=client.get_album_details(body.album_id)
+    data=[{'id':s['apple_music_id'],'type':'songs'} for s in album['tracks'] if s.get('apple_music_id')]
+    personal(request,'me/library/playlists/'+body.playlist_id+'/tracks',method='POST',payload={'data':data})
+    return {'success':True,'message':'Album tracks added to your playlist.'}
+
+@app.websocket('/ws')
+async def websocket(websocket:WebSocket):
+    if websocket.headers.get('origin') != ORIGIN:
+        await websocket.close(code=1008);return
+    await websocket.accept()
     try:
         while True:
-            # Wait for messages, though for our implementation we're mostly sending
-            # not receiving
-            data = await websocket.receive_text()
-            await manager.send_personal_message(f"Message received: {data}", websocket)
-    except WebSocketDisconnect:
-        manager.disconnect(websocket)
-    except Exception as e:
-        logger.error(f"WebSocket error: {str(e)}")
-        manager.disconnect(websocket)
-
-# Async background task for delayed notification
-async def send_delayed_notification(delay: int, message: str, level: str = "info"):
-    logger.info(f"Starting delayed notification task. Waiting for {delay} seconds...")
-    
-    # Validate inputs to prevent empty notifications
-    if not message or not message.strip():
-        logger.warning("Attempted to send empty notification - cancelling task")
-        return
-        
-    await asyncio.sleep(delay)
-    
-    # Create properly formatted notification payload
-    payload = json.dumps({
-        "type": "notification",
-        "message": message.strip(),
-        "level": level,
-        "timestamp": time.time(),
-        "title": f"Test Notification ({level.capitalize()})"
-    })
-    
-    await manager.broadcast(payload)
-    logger.info(f"Notification sent after {delay} seconds delay: {message[:30]}...")
-
-# Test endpoint to trigger delayed notification
-@app.post("/notifications/test", tags=["WebSocket"])
-async def test_notification(
-    background_tasks: BackgroundTasks, 
-    delay: int = 5, 
-    message: str = "Test notification", 
-    level: str = "info"
-):
-    """Test the WebSocket notification system with a delayed message."""
-    try:
-        background_tasks.add_task(send_delayed_notification, delay, message, level)
-        return {
-            "status": "success", 
-            "message": f"Notification scheduled with {delay}s delay",
-            "notification": {"message": message, "level": level}
-        }
-    except Exception as e:
-        logger.error(f"Error scheduling notification: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-@app.post("/notifications/send", tags=["WebSocket"])
-async def send_notification(data: Dict[str, Any]):
-    """Send a notification immediately to all connected WebSocket clients."""
-    try:
-        # Convert the data to a JSON string
-        json_data = json.dumps(data)
-        
-        # Broadcast the message to all clients
-        await manager.broadcast(json_data)
-        
-        return {
-            "status": "success",
-            "message": "Notification sent successfully",
-            "notification": data
-        }
-    except Exception as e:
-        logger.error(f"Error sending notification: {e}")
-        logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
-
-if __name__ == "__main__":
-    import uvicorn
-    host = os.getenv("API_HOST", "localhost")
-    port = int(os.getenv("API_PORT", "8080"))
-    uvicorn.run("main:app", host=host, port=port, reload=True)
+            await websocket.receive_text();await websocket.send_json({'type':'pong'})
+    except WebSocketDisconnect:pass

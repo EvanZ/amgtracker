@@ -75,6 +75,10 @@ class AngryMetalGuySpider(scrapy.Spider):
             except ValueError as e:
                 logger.error(f"Invalid cutoff date format: {e}")
     
+    async def start(self):
+        for request in self.start_requests():
+            yield request
+
     def start_requests(self):
         """Start the scraping process."""
         # If a specific URL is provided, start with that
@@ -148,7 +152,7 @@ class AngryMetalGuySpider(scrapy.Spider):
             
             # Extract band name and album name from the title
             # Format is typically "Band Name – Album Name Review"
-            title_parts = re.split(r'[-–—]', title)
+            title_parts = re.split(r'\s[–—]\s|\s-\s', title, maxsplit=1)
             band_name = title_parts[0].strip() if len(title_parts) > 0 else ""
             
             # Remove "Review" from the album name if it exists

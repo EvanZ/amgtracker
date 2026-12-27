@@ -62,6 +62,7 @@
           <h2 class="band-name">{{ album.band_name }}</h2>
           
           
+          <MusicActions v-if="album.apple_music_id" :album-id="String(album.apple_music_id)" />
           <!-- Apple Music Embed Section -->
           <div v-if="album.apple_music_id" class="apple-music-embed">
             <h3>Preview on Apple Music</h3>
@@ -131,6 +132,7 @@
 </template>
 
 <script>
+import MusicActions from '../components/MusicActions.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAlbumsStore } from '../store/albums'
@@ -140,6 +142,7 @@ import { getYoutubeEmbedUrl } from '../utils/youtube'
 import { addAlbumToPlaylist } from '../utils/appleMusic'
 
 export default {
+  components: { MusicActions },
   name: 'AlbumDetailsView',
   setup() {
     const route = useRoute()
