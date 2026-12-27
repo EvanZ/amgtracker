@@ -128,6 +128,10 @@ Never launch the legacy scraper writer.
 ## Apple Music and administrator access
 
 The server signs one-hour developer tokens and renews them before expiration.
+The browser checks token expiry before using MusicKit and renews configuration
+without revoking the saved Apple session. Keep `Referrer-Policy` set to
+`strict-origin-when-cross-origin`: Apple’s authorization popup needs the site
+origin to return authorization. `same-origin` and `no-referrer` suppress it.
 Any visitor can use **Connect Apple Music** on the deployed HTTPS origin;
 administrator sign-in is only for catalog management and requesting review updates.
 Apple handles consent; MusicKit manages the user's authorization in the browser.

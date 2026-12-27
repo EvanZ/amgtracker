@@ -10,6 +10,7 @@ let loading
 let initializing
 let restoring
 let needsAuthorization = false
+let developerTokenExpiresAt = 0
 
 async function loadMusicKit() {
   if (window.MusicKit) return
@@ -56,17 +57,23 @@ function failed(error) {
 }
 
 async function initializeMusic() {
-  if (music) return music
+  if (music && Date.now() < developerTokenExpiresAt - 60000) return music
   if (!initializing) {
     initializing = (async () => {
       await loadMusicKit()
       const { data } = await api.get('/apple-music/developer-token')
-      music = await window.MusicKit.configure({
+      // Read expiry only to schedule renewal; Apple validates the token itself.
+      const payload = data.developerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+      const expiresAt = Number(JSON.parse(atob(payload)).exp) * 1000
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('Apple Music configuration has expired. Please retry.')
+      const instance = await window.MusicKit.configure({
         developerToken: data.developerToken,
         app: { name: 'AMG Tracker', build: '2.0' },
       })
+      music = instance
+      developerTokenExpiresAt = expiresAt
       music.addEventListener(window.MusicKit.Events?.authorizationStatusDidChange || 'authorizationStatusDidChange', () => {
-        if (musicState.value === 'authorizing' || musicState.value === 'disconnecting') return
+        if (music !== instance || musicState.value === 'authorizing' || musicState.value === 'disconnecting') return
         if (!hasAuthorization()) {
           musicConnected.value = false
           musicState.value = 'disconnected'
@@ -81,7 +88,7 @@ async function initializeMusic() {
 }
 
 // MusicKit owns persistent token storage. Restore it without opening consent,
-// clearing credentials, or creating another SDK instance on every page load.
+// clearing credentials. Reconfigure only when its developer token needs renewal.
 export function restoreMusic() {
   if (!restoring) {
     musicState.value = 'checking'
@@ -97,7 +104,15 @@ export function restoreMusic() {
         musicConnected.value = true
         musicState.value = 'connected'
         musicError.value = ''
-      } catch (error) { throw failed(error) }
+      } catch (error) {
+        if (error.response?.headers?.['x-amg-auth-reason'] === 'apple-permission') {
+          // A denied account check needs an explicit reconnect, not an endless retry
+          // of the same saved token. Individual playlist permissions are separate.
+          needsAuthorization = true
+          musicConnected.value = false
+        }
+        throw failed(error)
+      }
     })().finally(() => { restoring = null })
   }
   return restoring
