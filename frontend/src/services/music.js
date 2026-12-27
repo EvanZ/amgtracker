@@ -5,8 +5,6 @@ export const adminSignedIn = ref(false)
 export const musicConnected = ref(false)
 export const musicState = ref('idle')
 export const musicError = ref('')
-export const musicPlaybackAlbumId = ref(null)
-export const musicPlaybackState = ref('idle')
 let music
 let loading
 let initializing
@@ -83,14 +81,6 @@ async function initializeMusic() {
           restoreMusic().catch(() => {})
         }
       })
-      music.addEventListener(window.MusicKit.Events?.playbackStateDidChange || 'playbackStateDidChange', () => {
-        if (music === instance && musicPlaybackAlbumId.value) {
-          const playing = typeof music.isPlaying === 'boolean'
-            ? music.isPlaying
-            : music.playbackState === window.MusicKit.PlaybackStates?.playing
-          musicPlaybackState.value = playing ? 'playing' : 'paused'
-        }
-      })
       return music
     })().finally(() => { initializing = null })
   }
@@ -152,34 +142,10 @@ export async function disconnectMusic() {
     musicState.value = 'disconnecting'
     await music.unauthorize()
     musicConnected.value = false
-    musicPlaybackAlbumId.value = null
-    musicPlaybackState.value = 'idle'
     needsAuthorization = false
     musicState.value = 'disconnected'
     musicError.value = ''
   } catch (error) { throw failed(error) }
-}
-
-export async function playAlbum(albumId) {
-  await initializeMusic()
-  if (!hasAuthorization() || needsAuthorization) throw new Error('Connect Apple Music first.')
-  try {
-    await music.setQueue({ album: String(albumId) })
-    await music.play()
-    musicPlaybackAlbumId.value = String(albumId)
-    musicPlaybackState.value = 'playing'
-  } catch (error) { throw new Error(explainError(error)) }
-}
-
-export async function controlPlayback(action) {
-  const methods = { play: 'play', pause: 'pause', next: 'skipToNextItem', previous: 'skipToPreviousItem' }
-  if (!methods[action]) throw new Error('Unsupported playback action')
-  await initializeMusic()
-  if (!hasAuthorization() || needsAuthorization) throw new Error('Connect Apple Music first.')
-  try {
-    await music[methods[action]]()
-    musicPlaybackState.value = action === 'pause' ? 'paused' : 'playing'
-  } catch (error) { throw new Error(explainError(error)) }
 }
 
 export async function musicRequest(method, path, body) {

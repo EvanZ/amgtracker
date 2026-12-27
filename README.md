@@ -143,8 +143,6 @@ authorization and validates it with a read-only account request. All views in th
 the same connection state. Different browser profiles can connect different
 Apple accounts; each personal request uses only that visitor’s token. Admin sign-out preserves Apple authorization; only
 Disconnect Apple Music revokes it.
-The album page plays through the same MusicKit session, rather than a separate
-Apple embed sign-in. Playback starts only when the visitor presses Play.
 
 Personal requests carry that browser's Music User Token, never a global administrator
 token or a token committed to disk. Revoked/expired authorization produces a

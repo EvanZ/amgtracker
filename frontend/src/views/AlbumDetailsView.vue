@@ -92,19 +92,10 @@
             </dl>
             <p v-if="album.copyright" class="copyright">{{ album.copyright }}</p>
           </section>
-          <section v-if="album.apple_music_id" class="player-panel" aria-label="Apple Music player">
-            <h2><font-awesome-icon :icon="['fab', 'apple']" /> Apple Music player</h2>
-            <p>{{ musicConnected ? 'Play using your connected Apple Music account.' : 'Connect Apple Music above to play here.' }}</p>
-            <div v-if="musicConnected" class="player-controls">
-              <button :disabled="playerBusy" @click="runPlayer(() => playAlbum(album.apple_music_id))">Play album</button>
-              <template v-if="musicPlaybackAlbumId === String(album.apple_music_id)">
-                <button :disabled="playerBusy" @click="runPlayer(() => controlPlayback(musicPlaybackState === 'playing' ? 'pause' : 'play'))">{{ musicPlaybackState === 'playing' ? 'Pause' : 'Resume' }}</button>
-                <button :disabled="playerBusy" @click="runPlayer(() => controlPlayback('previous'))" aria-label="Previous track">Previous</button>
-                <button :disabled="playerBusy" @click="runPlayer(() => controlPlayback('next'))" aria-label="Next track">Next</button>
-              </template>
-            </div>
-            <p v-if="playerError" class="player-error" role="alert">{{ playerError }}</p>
-          </section>
+          <details v-if="album.apple_music_id" class="player-panel" @toggle="playerOpen = $event.target.open">
+            <summary><font-awesome-icon :icon="['fab', 'apple']" /> Apple Music player <span class="player-chevron" aria-hidden="true">⌄</span></summary>
+            <iframe v-if="playerOpen" :src="`https://embed.music.apple.com/us/album/${album.apple_music_id}`" title="Apple Music album player" loading="lazy" allow="encrypted-media; fullscreen" sandbox="allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"></iframe>
+          </details>
           <details class="video-panel" @toggle="$event.target.open && fetchVideo()">
             <summary>Watch on YouTube <span class="player-chevron" aria-hidden="true">⌄</span></summary>
             <div class="video-body">
@@ -128,14 +119,12 @@ import { storeToRefs } from 'pinia'
 import { format, parseISO } from 'date-fns'
 import { useAlbumsStore } from '../store/albums'
 import MusicActions from '../components/MusicActions.vue'
-import { musicConnected, musicPlaybackAlbumId, musicPlaybackState, playAlbum, controlPlayback } from '../services/music'
 import { getYoutubeEmbedUrl } from '../utils/youtube'
 
 const route = useRoute()
 const store = useAlbumsStore()
 const { currentAlbum: album, loading, error } = storeToRefs(store)
-const artFailed = ref(false), expandedReviews = ref({})
-const playerBusy = ref(false), playerError = ref('')
+const artFailed = ref(false), playerOpen = ref(false), expandedReviews = ref({})
 const videoUrl = ref(null), videoLoading = ref(false), videoChecked = ref(false), videoError = ref(false)
 let videoRequestId = 0
 const songs = computed(() => album.value?.songs || [])
@@ -182,16 +171,11 @@ function formatDuration(value) {
   return seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '—'
 }
 async function fetchAlbum() {
-  artFailed.value = false; expandedReviews.value = {}; playerError.value = ''
+  artFailed.value = false; playerOpen.value = false; expandedReviews.value = {}
   videoRequestId++; videoUrl.value = null; videoLoading.value = false; videoChecked.value = false; videoError.value = false
   const id = Number(route.params.id)
   if (!Number.isInteger(id) || id <= 0) { store.currentAlbum = null; store.error = null; return }
   try { await store.fetchAlbumDetails(id) } catch { /* The store provides the inline error state. */ }
-}
-async function runPlayer(action) {
-  playerBusy.value = true; playerError.value = ''
-  try { await action() } catch (error) { playerError.value = error.message || 'Playback is unavailable. Try opening Apple Music.' }
-  finally { playerBusy.value = false }
 }
 async function fetchVideo() {
   if (videoLoading.value || videoChecked.value || !album.value?.id) return
@@ -248,7 +232,7 @@ watch(() => route.params.id, fetchAlbum, { immediate: true })
 .track-list{list-style:none;margin:0;padding:.3rem 1rem}.track-list li{display:grid;grid-template-columns:1.5rem minmax(0,1fr) auto;gap:.75rem;align-items:center;min-height:52px;padding:.8rem 0;border-bottom:1px solid var(--border-color);font-size:.85rem}.track-list li:last-child{border-bottom:0}
 .track-number,.track-duration{font-variant-numeric:tabular-nums;color:var(--light-text);font-size:.75rem}.track-number{text-align:center}.track-title{overflow-wrap:anywhere;line-height:1.5}.track-duration{white-space:nowrap}.disc-heading{font-size:.8rem;color:var(--light-text);padding:1rem 1rem 0;margin:0}
 .about-card{padding:1.25rem}.about-card dl{margin-top:1.2rem}.about-card dl>div+div{margin-top:1rem}.about-card dt{font-size:.7rem;color:var(--light-text);margin-bottom:.25rem}.about-card dd{font-size:.8rem;line-height:1.65;overflow-wrap:anywhere;margin:0}.copyright{font-size:.65rem;color:var(--light-text);line-height:1.6;margin:1.5rem 0 0;overflow-wrap:anywhere}
-.player-panel{padding:1rem}.player-panel h2{font-size:.9rem;margin:0}.player-panel p,.video-body p{font-size:.75rem;color:var(--light-text);line-height:1.5}.player-panel .player-error{color:var(--accent-color)}.player-controls{display:flex;flex-wrap:wrap;gap:.4rem}.player-controls button{min-height:44px;padding:.5rem .7rem;border:1px solid var(--border-color);border-radius:8px;background:var(--secondary-color);color:var(--text-color);font:600 .75rem var(--font-sans);cursor:pointer}.player-controls button:disabled{opacity:.5;cursor:default}
+.player-panel{overflow:hidden}.player-panel summary{display:flex;align-items:center;gap:.6rem;min-height:56px;padding:1rem;font-size:.8rem;font-weight:600;cursor:pointer;list-style:none}.player-panel summary::-webkit-details-marker{display:none}.player-chevron{margin-left:auto}.player-panel[open] .player-chevron{transform:rotate(180deg)}.player-panel iframe{display:block;width:100%;height:450px;border:0}.video-body p{font-size:.75rem;color:var(--light-text);line-height:1.5}
 .video-panel{overflow:hidden}.video-panel summary{display:flex;align-items:center;min-height:56px;padding:1rem;font-size:.8rem;font-weight:600;cursor:pointer;list-style:none}.video-panel summary::-webkit-details-marker{display:none}.player-chevron{margin-left:auto}.video-panel[open] .player-chevron{transform:rotate(180deg)}.video-body{padding:0 1rem 1rem}.video-body iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px}.video-body a{display:inline-block;min-height:44px;padding:.75rem 0;color:var(--text-color);font-size:.8rem}
 .detail-state{text-align:center;border:1px solid var(--border-color);border-radius:16px;background:var(--card-bg);padding:3rem 1.5rem}.detail-state h1{font-size:1.5rem}.detail-state p{color:var(--light-text);margin:1rem 0}.state-icon{font-size:2rem;margin-bottom:1rem}.skeleton-cover{width:100px;height:100px;border-radius:12px;background:var(--secondary-color);margin:auto}.muted{color:var(--light-text);font-size:.85rem}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent-color);outline-offset:4px}
