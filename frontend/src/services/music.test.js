@@ -13,7 +13,7 @@ beforeEach(() => {
   api = require('./api').default
   api.get.mockImplementation(async path => ({ data: path.endsWith('developer-token') ? { developerToken: 'test-developer-token' } : { authorized: true } }))
   service = require('./music')
-  service.ownerSignedIn.value = true
+  service.adminSignedIn.value = false
 })
 afterEach(() => { delete global.window })
 test('restores a saved connection after reload without asking for authorization', async () => {
@@ -42,13 +42,13 @@ test('disconnected initialization does not open an authorization popup', async (
   expect(sdk.authorize).toHaveBeenCalledTimes(1)
   expect(service.musicConnected.value).toBe(true)
 })
-test('expired owner session does not clear Apple authorization', async () => {
+test('Apple requests work without an admin session and use this visitor token', async () => {
   await service.restoreMusic()
-  api.request.mockRejectedValue({ response: { status: 401, headers: { 'x-amg-auth-reason': 'owner-session' } } })
-  await expect(service.musicRequest('GET', '/playlists')).rejects.toThrow('app session')
-  expect(service.ownerSignedIn.value).toBe(false)
+  api.request.mockResolvedValue({ data: { data: [] } })
+  await expect(service.musicRequest('GET', '/playlists')).resolves.toEqual({ data: [] })
+  expect(api.request).toHaveBeenCalledWith(expect.objectContaining({ headers: { 'Music-User-Token': 'test-user-token' } }))
+  expect(service.adminSignedIn.value).toBe(false)
   expect(service.musicConnected.value).toBe(true)
-  expect(sdk.unauthorize).not.toHaveBeenCalled()
 })
 test('actual Apple rejection requests reauthorization without silently signing out', async () => {
   await service.restoreMusic()
@@ -65,7 +65,7 @@ test('SDK authorization errors identify Apple instead of using generic Unauthori
   sdk.isAuthorized = false; sdk.musicUserToken = ''
   sdk.authorize.mockRejectedValue(Object.assign(new Error('Unauthorized'), { name: 'AUTHORIZATION_ERROR' }))
   await expect(service.connectMusic()).rejects.toThrow('Apple Music declined')
-  expect(service.ownerSignedIn.value).toBe(true)
+  expect(service.adminSignedIn.value).toBe(false)
   expect(sdk.unauthorize).not.toHaveBeenCalled()
 })
 test('authorization events update the shared state', async () => {
@@ -74,4 +74,15 @@ test('authorization events update the shared state', async () => {
   events['auth-change']()
   expect(service.musicConnected.value).toBe(false)
   expect(service.musicState.value).toBe('disconnected')
+})
+
+test('authorization events restore a visitor connection without admin sign-in', async () => {
+  sdk.isAuthorized = false; sdk.musicUserToken = ''
+  await service.restoreMusic()
+  sdk.isAuthorized = true; sdk.musicUserToken = 'second-visitor-token'
+  events['auth-change']()
+  await service.restoreMusic()
+  expect(api.get).toHaveBeenLastCalledWith('/apple-music/session', { headers: { 'Music-User-Token': 'second-visitor-token' } })
+  expect(service.musicConnected.value).toBe(true)
+  expect(service.adminSignedIn.value).toBe(false)
 })

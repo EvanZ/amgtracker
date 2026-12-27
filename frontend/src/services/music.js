@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import api from './api'
 
-export const ownerSignedIn = ref(false)
+export const adminSignedIn = ref(false)
 export const musicConnected = ref(false)
 export const musicState = ref('idle')
 export const musicError = ref('')
@@ -37,17 +37,13 @@ function hasAuthorization() {
 
 function explainError(error) {
   const reason = error.response?.headers?.['x-amg-auth-reason']
-  if (reason === 'owner-session') {
-    ownerSignedIn.value = false
-    return 'Your app session needs sign-in. Your Apple Music authorization has been kept.'
-  }
   if (reason === 'apple-user') {
     needsAuthorization = true
     musicConnected.value = false
     return error.response.data.detail
   }
   if (error.name === 'AUTHORIZATION_ERROR' || error.message === 'Unauthorized') {
-    return 'Apple Music declined the connection request. Your app sign-in is still valid. Retry the Apple connection; if this continues, the Apple authorization setup needs checking.'
+    return 'Apple Music declined the connection request. Retry the Apple connection; if this continues, the Apple authorization setup needs checking.'
   }
   return error.response?.data?.detail || error.message || 'Apple Music is temporarily unavailable. Please retry.'
 }
@@ -74,7 +70,7 @@ async function initializeMusic() {
         if (!hasAuthorization()) {
           musicConnected.value = false
           musicState.value = 'disconnected'
-        } else if (ownerSignedIn.value) {
+        } else {
           restoreMusic().catch(() => {})
         }
       })
@@ -87,7 +83,6 @@ async function initializeMusic() {
 // MusicKit owns persistent token storage. Restore it without opening consent,
 // clearing credentials, or creating another SDK instance on every page load.
 export function restoreMusic() {
-  if (!ownerSignedIn.value) return Promise.resolve()
   if (!restoring) {
     musicState.value = 'checking'
     restoring = (async () => {

@@ -27,7 +27,7 @@ Each catalog writer serializes its own mutations. It builds a temporary **in-mem
 staging catalog, validates references and IDs, exports only changed rows, checks
 uploaded checksums and remote counts, and conditionally updates the manifest
 using its prior ETag. A stale writer cannot replace another writer's publication.
-Independent worker and owner writes use conditional S3 publication to reject
+Independent worker and administrator writes use conditional S3 publication to reject
 conflicting updates. Readers see a complete version; failed uploads leave the last published version
 available. Temporary export files are removed after upload. The JSON migration
 checks every typed value against the source and preserves all columns, including
@@ -98,7 +98,7 @@ Failure notices are written to S3 and displayed in the app; if S3 itself is down
 Dagster/systemd logs remain available and the app reports unavailable status.
 Services are enabled at boot and restart on failure.
 
-A signed-in owner requests an update by sending a small message to SQS through
+A signed-in administrator requests an update by sending a small message to SQS through
 `POST /api/scrape` (202 Accepted). The web process never imports Dagster, reads
 its state, launches a worker, or calls its admin API. The enabled
 `review_request_sensor` polls every 30 seconds and submits a run with a stable
@@ -125,30 +125,34 @@ For CLI operation, load the protected service environment and run
 `python -m backend.run_daily` as the service user with its `DAGSTER_HOME`.
 Never launch the legacy scraper writer.
 
-## Apple Music and owner access
+## Apple Music and administrator access
 
 The server signs one-hour developer tokens and renews them before expiration.
-After owner sign-in, use **Connect Apple Music** on the deployed HTTPS origin.
+Any visitor can use **Connect Apple Music** on the deployed HTTPS origin;
+administrator sign-in is only for catalog management and requesting review updates.
 Apple handles consent; MusicKit manages the user's authorization in the browser.
-On page load and app sign-in, the app silently restores MusicKit’s saved
-authorization and validates it with a read-only account request. All views share
-the same connection state. App sign-out preserves Apple authorization; only
+On page load, the app silently restores MusicKit’s saved
+authorization and validates it with a read-only account request. All views in that browser share
+the same connection state. Different browser profiles can connect different
+Apple accounts; each personal request uses only that visitor’s token. Admin sign-out preserves Apple authorization; only
 Disconnect Apple Music revokes it.
 
-Personal requests carry that browser's Music User Token, never a global owner
+Personal requests carry that browser's Music User Token, never a global administrator
 token or a token committed to disk. Revoked/expired authorization produces a
 reconnect prompt. The catalog remains usable while disconnected.
 
-Owner password, signing secret, and ingestion token are independently generated.
-The owner cookie is Secure, HttpOnly, SameSite=Strict, and is remembered for 30 days, renewed on each app visit;
+There is one administrator, authenticated with the configured admin password.
+Apple Music sign-in grants no administrator privileges. The admin password,
+signing secret, and ingestion token are independently generated.
+The administrator cookie is Secure, HttpOnly, SameSite=Strict, and is remembered for 30 days, renewed on each app visit;
 write requests additionally require the app's Origin. Login is rate-limited.
-Retrieve the owner password locally from the protected service environment;
+Retrieve the administrator password locally from the protected service environment;
 do not put it in a URL, Git, or catalog backup.
 
 Developer key rotation: provision the replacement key and IDs securely, restart
-`amgtracker`, then test `/api/apple-music/test` from an owner session. User
+`amgtracker`, then test `/api/apple-music/test` from the administrator session. User
 reauthorization uses Disconnect/Connect Apple Music. Playlist/library mutations
-must be explicitly initiated by the owner; deployment verification does not
+must be explicitly initiated by the signed-in Apple Music user; deployment verification does not
 silently modify personal music data.
 
 ## Recovery

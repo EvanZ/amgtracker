@@ -1,5 +1,5 @@
 <template>
-  <div v-if="ownerSignedIn" class="music-actions">
+  <div class="music-actions">
     <p v-if="['idle','checking','authorizing'].includes(musicState)">Checking Apple Music connection…</p>
     <p v-else-if="!musicConnected">Connect Apple Music above to use your library and playlists.</p>
     <template v-else>
@@ -14,10 +14,11 @@
   </div>
 </template>
 <script setup>
-import { ref } from 'vue'
-import { ownerSignedIn, musicConnected, musicState, musicRequest } from '../services/music'
+import { ref, watch } from 'vue'
+import { musicConnected, musicState, musicRequest } from '../services/music'
 const props=defineProps({albumId:{type:String,required:true}})
 const playlists=ref([]),selected=ref(''),busy=ref(false),message=ref('')
+watch(musicConnected, connected => { if (!connected) { playlists.value=[];selected.value='';message.value='' } })
 async function run(fn){busy.value=true;message.value='';try{await fn()}catch(e){message.value=e.message}finally{busy.value=false}}
 async function addLibrary(){message.value=(await musicRequest('POST','/library/add',{album_id:props.albumId})).message}
 async function loadPlaylists(){playlists.value=(await musicRequest('GET','/playlists')).data || [];if(!playlists.value.length)message.value='No playlists found.'}
