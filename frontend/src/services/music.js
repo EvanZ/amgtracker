@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import api from './api'
 
-export const ownerSignedIn = ref(false)
+export const adminSignedIn = ref(false)
 export const musicConnected = ref(false)
 export const musicState = ref('idle')
 export const musicError = ref('')
@@ -10,6 +10,7 @@ let loading
 let initializing
 let restoring
 let needsAuthorization = false
+let developerTokenExpiresAt = 0
 
 async function loadMusicKit() {
   if (window.MusicKit) return
@@ -37,17 +38,13 @@ function hasAuthorization() {
 
 function explainError(error) {
   const reason = error.response?.headers?.['x-amg-auth-reason']
-  if (reason === 'owner-session') {
-    ownerSignedIn.value = false
-    return 'Your app session needs sign-in. Your Apple Music authorization has been kept.'
-  }
   if (reason === 'apple-user') {
     needsAuthorization = true
     musicConnected.value = false
     return error.response.data.detail
   }
   if (error.name === 'AUTHORIZATION_ERROR' || error.message === 'Unauthorized') {
-    return 'Apple Music declined the connection request. Your app sign-in is still valid. Retry the Apple connection; if this continues, the Apple authorization setup needs checking.'
+    return 'Apple Music declined the connection request. Retry the Apple connection; if this continues, the Apple authorization setup needs checking.'
   }
   return error.response?.data?.detail || error.message || 'Apple Music is temporarily unavailable. Please retry.'
 }
@@ -60,21 +57,27 @@ function failed(error) {
 }
 
 async function initializeMusic() {
-  if (music) return music
+  if (music && Date.now() < developerTokenExpiresAt - 60000) return music
   if (!initializing) {
     initializing = (async () => {
       await loadMusicKit()
       const { data } = await api.get('/apple-music/developer-token')
-      music = await window.MusicKit.configure({
+      // Read expiry only to schedule renewal; Apple validates the token itself.
+      const payload = data.developerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+      const expiresAt = Number(JSON.parse(atob(payload)).exp) * 1000
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error('Apple Music configuration has expired. Please retry.')
+      const instance = await window.MusicKit.configure({
         developerToken: data.developerToken,
         app: { name: 'AMG Tracker', build: '2.0' },
       })
+      music = instance
+      developerTokenExpiresAt = expiresAt
       music.addEventListener(window.MusicKit.Events?.authorizationStatusDidChange || 'authorizationStatusDidChange', () => {
-        if (musicState.value === 'authorizing' || musicState.value === 'disconnecting') return
+        if (music !== instance || musicState.value === 'authorizing' || musicState.value === 'disconnecting') return
         if (!hasAuthorization()) {
           musicConnected.value = false
           musicState.value = 'disconnected'
-        } else if (ownerSignedIn.value) {
+        } else {
           restoreMusic().catch(() => {})
         }
       })
@@ -85,9 +88,8 @@ async function initializeMusic() {
 }
 
 // MusicKit owns persistent token storage. Restore it without opening consent,
-// clearing credentials, or creating another SDK instance on every page load.
+// clearing credentials. Reconfigure only when its developer token needs renewal.
 export function restoreMusic() {
-  if (!ownerSignedIn.value) return Promise.resolve()
   if (!restoring) {
     musicState.value = 'checking'
     restoring = (async () => {
@@ -102,7 +104,15 @@ export function restoreMusic() {
         musicConnected.value = true
         musicState.value = 'connected'
         musicError.value = ''
-      } catch (error) { throw failed(error) }
+      } catch (error) {
+        if (error.response?.headers?.['x-amg-auth-reason'] === 'apple-permission') {
+          // A denied account check needs an explicit reconnect, not an endless retry
+          // of the same saved token. Individual playlist permissions are separate.
+          needsAuthorization = true
+          musicConnected.value = false
+        }
+        throw failed(error)
+      }
     })().finally(() => { restoring = null })
   }
   return restoring
@@ -138,10 +148,13 @@ export async function disconnectMusic() {
   } catch (error) { throw failed(error) }
 }
 
-export async function musicRequest(method, path, body) {
+export async function musicRequest(method, path, body, { passive = false, timeout } = {}) {
   try {
     await initializeMusic()
     if (!hasAuthorization() || needsAuthorization) throw new Error('Connect Apple Music first.')
-    return (await api.request({method, url:'/apple-music'+path, data:body, headers:{'Music-User-Token':music.musicUserToken}})).data
-  } catch (error) { throw failed(error) }
+    return (await api.request({method, url:'/apple-music'+path, data:body, headers:{'Music-User-Token':music.musicUserToken}, ...(timeout ? {timeout} : {})})).data
+  } catch (error) {
+    if (passive && error.response?.status !== 401) throw new Error(error.response?.data?.detail || error.message || 'Apple Music status is unavailable.')
+    throw failed(error)
+  }
 }

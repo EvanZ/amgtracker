@@ -158,16 +158,16 @@ class Database:
             if not conn.execute('SELECT 1 FROM albums WHERE id=?',[album_id]).fetchone():return False
             for table in ('songs','reviews','album_genres'):conn.execute(f'DELETE FROM {table} WHERE album_id=?',[album_id])
             conn.execute('DELETE FROM albums WHERE id=?',[album_id]);return True
-        return self.mutate(apply,'Owner deleted album')
+        return self.mutate(apply,'Administrator deleted album')
 
     def add_album(self, data):
-        return self.mutate(lambda c:insert(c,'albums',data),'Owner added album')
+        return self.mutate(lambda c:insert(c,'albums',data),'Administrator added album')
 
     def add_review(self, data):
-        return self.mutate(lambda c:insert(c,'reviews',data),'Owner added review')
+        return self.mutate(lambda c:insert(c,'reviews',data),'Administrator added review')
 
     def add_song(self, data):
-        return self.mutate(lambda c:insert(c,'songs',data),'Owner added song')
+        return self.mutate(lambda c:insert(c,'songs',data),'Administrator added song')
 
 
 def duration(milliseconds):

@@ -19,6 +19,8 @@ if __name__ == '__main__':
     process.crawl(crawler)
     process.start()
     stats=crawler.stats.get_stats()
+    if crawler.spider.page_limit_reached and not crawler.spider.stop_scraping:
+        raise SystemExit('The page limit was reached before the newest stored review date; no catalog changes were submitted')
     if stats.get('finish_reason') != 'finished' or stats.get('log_count/ERROR',0) or stats.get('downloader/exception_count',0) or stats.get('httperror/response_ignored_count',0) or stats.get('robotstxt/forbidden',0):
         raise SystemExit('Scrape was incomplete; no catalog changes were submitted')
     # Zero recent reviews is valid only if we successfully inspected review pages.

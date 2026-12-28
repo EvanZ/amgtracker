@@ -52,6 +52,14 @@ def save_art(storage,url):
     raise ValueError('Too many artwork redirects')
 
 
+def scrape_cutoff(catalog,today=None):
+    result=rows(catalog.conn,"SELECT max(review_date) AS latest FROM reviews WHERE source IN ('AngryMetalGuy','Angry Metal Guy')")
+    latest=result[0]['latest'] if result else None
+    if latest:return latest.isoformat()
+    today=today or datetime.now(ZoneInfo('America/Los_Angeles')).date()
+    return (today-timedelta(days=3)).isoformat()
+
+
 def run_pipeline(context):
     storage=S3Catalog()
     run_id=getattr(context,'run_id','manual')
@@ -61,13 +69,16 @@ def run_pipeline(context):
         except BlockingIOError:raise RuntimeError('Another catalog update is running') from None
         catalog=None
         try:
-            cutoff=(datetime.now(ZoneInfo('America/Los_Angeles')).date()-timedelta(days=int(os.getenv('AMG_RECENT_DAYS','14')))).isoformat()
+            catalog=Database(storage=storage)
+            # Revisit the newest scraped day so same-day reviews are not missed.
+            # A failed run never advances this catalog-derived cutoff.
+            cutoff=scrape_cutoff(catalog)
+            context.log.info('Scraping reviews dated %s or later',cutoff)
             env={**os.environ,'SCRAPY_CUTOFF_DATE':cutoff,'SCRAPY_LIMIT_PAGES':os.getenv('AMG_SCRAPE_PAGES','10')}
             with tempfile.TemporaryDirectory(prefix='amg-scrape-') as folder:
                 feed=str(Path(folder)/'reviews.json')
                 subprocess.run([sys.executable,'-m','backend.scrape_stage',feed],env=env,check=True,timeout=1500)
                 items=json.loads(Path(feed).read_text())
-            catalog=Database(storage=storage)
             current=rows(catalog.conn,'SELECT id,band_name,album_name,apple_music_id,local_art_path FROM albums')
             known={(a['band_name'].casefold(),a['album_name'].casefold()):a for a in current}
             apple=AppleMusicClient();warnings=0
