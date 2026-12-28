@@ -116,7 +116,7 @@
                  :aria-label="`Open ${album.album_name} in Apple Music`" title="Open in Apple Music">
                 <i class="fab fa-apple" aria-hidden="true"></i>
               </a>
-              <button v-if="ownerSignedIn" class="album-action delete-album" title="Delete album"
+              <button v-if="adminSignedIn" class="album-action delete-album" title="Delete album"
                       :aria-label="`Delete ${album.band_name} — ${album.album_name}`" @click="confirmDelete(album)">
                 <i class="far fa-trash-alt" aria-hidden="true"></i>
               </button>
@@ -187,7 +187,7 @@
 </template>
 
 <script>
-import { ownerSignedIn } from '../services/music'
+import { adminSignedIn } from '../services/music'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useAlbumsStore } from '../store/albums'
 import { storeToRefs } from 'pinia'
@@ -598,7 +598,7 @@ export default {
     
     // Return values and methods for the template
     return {
-      ownerSignedIn,
+      adminSignedIn,
       albums,
       uniqueAlbums,
       loading,

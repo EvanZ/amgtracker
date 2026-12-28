@@ -58,14 +58,33 @@ class AppleMusicClient:
         while True:
             for track in track_data.get('data',[]):
                 a=track['attributes']
-                tracks.append({'title':a.get('name'), 'track_number':a.get('trackNumber'),'disc_number':a.get('discNumber',1),'duration':a.get('durationInMillis'),'apple_music_id':track['id'],'preview_url':(a.get('previews') or [{}])[0].get('url')})
+                tracks.append({'title':a.get('name'),'artist_name':a.get('artistName'),'track_number':a.get('trackNumber'),'disc_number':a.get('discNumber',1),'duration':a.get('durationInMillis'),'apple_music_id':track['id'],'preview_url':(a.get('previews') or [{}])[0].get('url')})
             next_path=track_data.get('next')
             if not next_path:break
             if not next_path.startswith('/v1/'):raise RuntimeError('Unexpected Apple pagination path')
             track_data=self.request(next_path[4:])
         artwork=attrs.get('artwork',{}).get('url','').replace('{w}','600').replace('{h}','600') or None
         artists=relationships.get('artists',{}).get('data',[])
-        return {'id':album['id'],'apple_music_id':album['id'],'apple_music_url':attrs.get('url'),'apple_music_artist_id':artists[0]['id'] if artists else None,'album_art_url':artwork,'release_date':attrs.get('releaseDate'),'copyright':attrs.get('copyright'),'record_label':attrs.get('recordLabel'),'track_count':attrs.get('trackCount'),'genres':attrs.get('genreNames',[]),'total_runtime':sum(t['duration'] or 0 for t in tracks),'tracks':tracks}
+        return {'id':album['id'],'apple_music_id':album['id'],'catalog_album_name':attrs.get('name'),'apple_music_url':attrs.get('url'),'apple_music_artist_id':artists[0]['id'] if artists else None,'album_art_url':artwork,'release_date':attrs.get('releaseDate'),'copyright':attrs.get('copyright'),'record_label':attrs.get('recordLabel'),'track_count':attrs.get('trackCount'),'genres':attrs.get('genreNames',[]),'total_runtime':sum(t['duration'] or 0 for t in tracks),'tracks':tracks}
+
+    def recent_artist_albums(self,album_id,limit=6):
+        album=self.request('catalog/us/albums/'+str(album_id),params={'include':'artists'}).get('data',[])
+        if not album:return []
+        artists=album[0].get('relationships',{}).get('artists',{}).get('data',[])
+        if not artists:return []
+        artist_id=artists[0]['id']
+        result=self.request('catalog/us/artists/'+str(artist_id)+'/view/full-albums',params={'limit':100})
+        releases=[]
+        for item in result.get('data',[]):
+            attrs=item.get('attributes',{})
+            url=attrs.get('url') or ''
+            if str(item.get('id')) == str(album_id) or not url.startswith('https://music.apple.com/'):
+                continue
+            artwork=(attrs.get('artwork') or {}).get('url','').replace('{w}','300').replace('{h}','300')
+            releases.append({'id':item['id'],'name':attrs.get('name',''),'artist_name':attrs.get('artistName',''),
+                             'release_date':attrs.get('releaseDate'),'artwork_url':artwork or None,'url':url})
+        releases.sort(key=lambda item:item['release_date'] or '',reverse=True)
+        return releases[:limit]
 
 
 class AppleMusicError(RuntimeError):

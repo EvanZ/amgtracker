@@ -59,6 +59,7 @@ class AngryMetalGuySpider(scrapy.Spider):
         # Initialize counters and flags
         self.current_page = 0
         self.stop_scraping = False
+        self.page_limit_reached = False
         
         # Override MAX_PAGES from environment variable if available
         if os.environ.get('SCRAPY_LIMIT_PAGES'):
@@ -127,6 +128,8 @@ class AngryMetalGuySpider(scrapy.Spider):
                 errback=self.handle_error
             )
         else:
+            if next_page and self.current_page >= self.MAX_PAGES and not self.stop_scraping:
+                self.page_limit_reached = True
             if self.stop_scraping:
                 logger.info("Stopping scraping as we've reached the cutoff date")
             elif self.current_page >= self.MAX_PAGES:
